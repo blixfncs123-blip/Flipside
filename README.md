@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="112" alt="Flipside icon">
+
 # Flipside
 
 A glass desktop for Windows 11: a dock, a menu bar, search, a control centre, live wallpapers and Mac-style window animations. Free and open source.
@@ -18,6 +20,7 @@ Want the new wallpapers early? Get [Flipside 1.01 beta](../../releases/tag/v1.01
 - **Twelve live wallpapers**, eleven of them new, and a switch to keep them still
 - **Smoother dock**, and app icons that fill their tiles
 - **Every monitor**: the dock and top bar can appear on all your screens
+- **Updates itself**: it tells you when a new version is out, and one click installs it
 - **Less memory**, and your apps open with every icon already loaded
 
 ![The twelve live wallpapers in 1.01 beta](docs/wallpapers.png)
@@ -60,7 +63,7 @@ Every part can be switched off in Flipside's settings (circle at the top left, t
 - Some apps draw their own window buttons and keep them.
 - Flipside doesn't load anything into other programs, and it hides for full-screen games. It hasn't been tested with every game or anti-cheat, so quit it first if you're worried.
 - It hides the Windows taskbar while it runs and puts it back when it closes, even after a crash.
-- Settings and a small log are kept in `%LOCALAPPDATA%\Flipside`. Flipside sends nothing anywhere; web searches just open in your browser.
+- Settings and a small log are kept in `%LOCALAPPDATA%\Flipside`. Version 1.0 sends nothing anywhere; web searches just open in your browser. The beta also asks GitHub once a day which version is newest. It sends nothing about you, and you can switch it off in Settings, under About.
 
 ## Remove it
 
