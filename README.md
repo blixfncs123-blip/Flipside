@@ -13,6 +13,21 @@ Windows may say **"Windows protected your PC"**, because the app isn't signed wi
 
 To close it, click the circle at the top left and choose **Quit Flipside**. Your normal taskbar comes straight back.
 
+## System requirements
+
+| | |
+|---|---|
+| **Windows** | Windows 11, 64-bit. Windows 10 isn't supported |
+| **Processor** | 64-bit Intel or AMD. ARM PCs haven't been tested |
+| **Graphics** | Any card or built-in graphics with DirectX 11 |
+| **Memory** | Uses about 200 to 500 MB. 8 GB or more in the PC is recommended |
+| **Storage** | About 100 MB |
+| **Also needed** | Nothing. No installer, no .NET download and no admin rights |
+
+So far it has only been tested on one gaming PC with an NVIDIA card. On an older PC or a laptop, live wallpapers will use the most power, and Northern lights is the heaviest. You can leave them off.
+
+[Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) is optional. You only need it to pick wallpapers from your own library.
+
 ## What it does
 
 - **Dock** with icons that grow under the mouse, live window previews and drag to reorder
@@ -31,7 +46,6 @@ Every part can be switched off in Flipside's settings (circle at the top left, t
 
 ## Good to know
 
-- Needs 64-bit **Windows 11**.
 - The dock, bar and window animations live on your **main screen**.
 - Live wallpapers play without sound on every screen, and pause when a window or game covers the screen. They never change the wallpaper set in Windows.
 - Some apps draw their own window buttons and keep them.
