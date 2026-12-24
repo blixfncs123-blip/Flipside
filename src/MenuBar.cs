@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using Vortice.Mathematics;
 
 namespace Flipside;
@@ -18,11 +18,11 @@ public class Popup : Surface
     public Popup() : base("Flipside Menu", 0, 0, 200, 200) { }
     public void Open(Surface owner, List<MenuItem> m, int x, int y, bool up, string tag = null)
     {
-        Owner = owner; Tag = tag; items = m; above = up; bool checks = m.Any(i => i.Check || i.Icon != null);
+        if (OnScreen) HideNow(); D = owner.D; Owner = owner; Tag = tag; items = m; above = up; bool checks = m.Any(i => i.Check || i.Icon != null);
         mw = Math.Clamp(m.Where(i => !i.IsLine).Select(i => Measure(i.Text, 13) + (i.Key != null ? Measure(i.Key, 13) + 34 : 0)).DefaultIfEmpty(100).Max() + (checks ? 54 : 36), 170, 380);
         mh = m.Sum(i => i.IsLine ? 11 : Row) + 10; int w = (int)((mw + Pad * 2) * S), h = (int)((mh + Pad * 2) * S);
         int px = up ? x - w / 2 : x - (int)(Pad * S), py = up ? y - h + (int)(Pad * S) : y - (int)(Pad * S);
-        px = Math.Clamp(px, Gpu.Mon.L - (int)((Pad - 6) * S), Gpu.Mon.R - w + (int)((Pad - 6) * S)); if (OnScreen) HideNow(); Place(px, py, w, h); open.K = 520; open.D = 42; open.Snap(0); open.To = 1; Show(); App.OpenedAt = Clock.Now;
+        px = Math.Clamp(px, D.Mon.L - (int)((Pad - 6) * S), D.Mon.R - w + (int)((Pad - 6) * S)); if (OnScreen) HideNow(); Place(px, py, w, h); open.K = 520; open.D = 42; open.Snap(0); open.To = 1; Show(); App.OpenedAt = Clock.Now;
     }
     protected override bool ClosesSoftly => true; protected override bool Closed => open.V < .03f;
     protected override void BeginClose() { open.K = 900; open.D = 60; open.To = 0; }
@@ -48,18 +48,18 @@ public class Popup : Surface
 public class MenuBar : Surface
 {
     public const float BarH = 30; bool docked; readonly Dictionary<string, (float x, float w)> at = new(); readonly Spring tray = new(0, 300, 32); string clock = "";
-    public override bool UsesBackdrop => false; bool wasDark; bool DarkText => Gpu.Brightness(X, Y, W, H) > .64f;
-    public MenuBar() : base("Flipside Menu Bar", Gpu.Mon.L, Gpu.Mon.T, Gpu.Mon.W, (int)(BarH * Gpu.Scale))
+    public override bool UsesBackdrop => false; bool wasDark; bool DarkText => D.Brightness(X, Y, W, H) > .64f;
+    public MenuBar(Display d) : base("Flipside Menu Bar", d.Mon.L, d.Mon.T, d.Mon.W, (int)(BarH * d.Scale), false, d)
     {
         Apps.Changed += () => Dirty = true; Ui.Every(500, () => { if (ClockText() != clock || DarkText != wasDark) Dirty = true; }); tray.Snap(Config.I.TrayOpen ? 1 : 0);
     }
-    static string ClockText() { var n = Film.On ? new DateTime(2026, 12, 24, 10, 24, 0) : DateTime.Now; return n.ToString("ddd MMM d") + "  " + n.ToString(Config.I.Clock24 ? Config.I.Seconds ? "HH:mm:ss" : "HH:mm" : Config.I.Seconds ? "h:mm:ss tt" : "h:mm tt"); }
+    static string ClockText() { var n = DateTime.Now; return n.ToString("ddd MMM d") + "  " + n.ToString(Config.I.Clock24 ? Config.I.Seconds ? "HH:mm:ss" : "HH:mm" : Config.I.Seconds ? "h:mm:ss tt" : "h:mm tt"); }
 
     /// <summary>Asks Windows to keep maximised windows below the bar.</summary>
     public void Reserve(bool on)
     {
-        var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = Hwnd, uCallbackMessage = 0x8123, uEdge = 1, rc = new RECT(Gpu.Mon.L, Gpu.Mon.T, Gpu.Mon.R, Gpu.Mon.T + (int)(BarH * S)) };
-        if (on && !docked) { Tray.AppBar(0, ref d); Tray.AppBar(2, ref d); d.rc.T = Gpu.Mon.T; d.rc.B = Gpu.Mon.T + (int)(BarH * S); Tray.AppBar(3, ref d); docked = true; }
+        var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = Hwnd, uCallbackMessage = 0x8123, uEdge = 1, rc = new RECT(D.Mon.L, D.Mon.T, D.Mon.R, D.Mon.T + (int)(BarH * S)) };
+        if (on && !docked) { Tray.AppBar(0, ref d); Tray.AppBar(2, ref d); d.rc.T = D.Mon.T; d.rc.B = D.Mon.T + (int)(BarH * S); Tray.AppBar(3, ref d); docked = true; }
         else if (!on && docked) { Tray.AppBar(1, ref d); docked = false; }
     }
 
@@ -68,9 +68,10 @@ public class MenuBar : Surface
         float w = W / S; at.Clear(); tray.To = Config.I.TrayOpen ? 1 : 0; Ease(tray, dt);
         // dark text over bright pictures, white text over dark ones
         bool dark = wasDark = DarkText; var c = dark ? Black(.86f) : White(.97f); var sh = dark ? White(.25f) : Black(.30f);
+        for (int i = 0; i < 6; i++) Fill(0, 0, w, BarH - i * 4.5f, 0, dark ? White(.022f) : Black(.028f)); // a faint shade, so the words stay readable over busy pictures
         Area("bg", 0, 0, w, BarH, App.ClosePopovers);
         void T(string s, float x, float ww, int weight) { Text(s, x, .6f, ww, BarH - 1, 13.2f, sh, weight, 1); Text(s, x, -.4f, ww, BarH - 1, 13.2f, c, weight, 1); }
-        void Pill(string id, float x, float ww) { at[id] = (x, ww); bool on = Hot == id || App.Popup.Visible && App.Popup.Tag == id || id == App.Control.Tag && App.Control.Visible; if (on) Fill(x, 3, ww, BarH - 6, (BarH - 6) / 2, dark ? Black(.13f) : White(.20f)); }
+        void Pill(string id, float x, float ww) { at[id] = (x, ww); bool on = Hot == id || id == "logo" && D.Main && App.Hint is { Visible: true } || App.Popup.Visible && App.Popup.Owner == this && App.Popup.Tag == id || id == App.Control.Tag && App.Control.Visible && App.Control.D == D; if (on) Fill(x, 3, ww, BarH - 6, (BarH - 6) / 2, dark ? Black(.13f) : White(.20f)); }
 
         float cx = 8; Pill("logo", cx, 32); Ring(cx + 16, 15, 7.2f, c, 1.5f); Ring(cx + 16, 15, 4.3f, new Color4(c.R, c.G, c.B, c.A * .45f), .8f); Dot(cx + 16, 15, 2, c); Menu("logo", cx, 32); cx += 34;
         string app = Apps.ActiveName ?? "Desktop"; if (app.Length > 34) app = app[..33] + "…";
@@ -80,7 +81,7 @@ public class MenuBar : Surface
         float r = w - 10; clock = ClockText(); float cw = Measure(clock, 13.2f, 500) + 18; r -= cw; Pill("clock", r, cw); T(clock, r, cw, 500); Area("clock", r, 0, cw, BarH, () => { App.ClosePopovers(); Actions.Notifications(); });
         void Ic(string id, float ww, Action<float> draw, Action click, Action right = null) { r -= ww; Pill(id, r, ww); draw(r + ww / 2); Area(id, r, 0, ww, BarH, click).Right = right; }
         Ic("cc", 34, x => { Stroke(x - 7.5f, 8.6f, 15, 5.6f, 2.8f, c, 1.2f); Dot(x + 4.6f, 11.4f, 2.1f, c); Fill(x - 8.1f, 16, 16.2f, 6.8f, 3.4f, c); Dot(x - 4.6f, 19.4f, 2.1f, dark ? White(.95f) : Black(.75f)); }, () => Pop("cc", "main"));
-        Ic("search", 32, x => Sym("\uE721", x, 15, 14, c), () => { App.ClosePopovers(); App.Search.Toggle(); });
+        Ic("search", 32, x => Sym("\uE721", x, 15, 14, c), () => { App.ClosePopovers(); App.Search.Toggle(null, D); });
         Ic("media", 32, x => { if (Media.Playing) Bars(x, c); else { Ring(x, 15, 7.4f, c, 1.3f); Sym("\uF5B0", x + .6f, 15, 7.5f, c); } }, () => Pop("media", "media"), Media.Toggle);
         var v = Area("volw", 0, 0, 0, 0); Ic("vol", 34, x => Sym(Sound.Muted || Sound.Level <= .001f ? "\uE74F" : Sound.Level < .34f ? "\uE993" : Sound.Level < .67f ? "\uE994" : "\uE995", x, 15, 15, c), () => Pop("vol", "sound"), () => Sound.Mute(!Sound.Muted));
         hits[^1].Wheel = d => { Sound.Set(Sound.Level + Math.Sign(d) * .02f); App.RedrawAll(); };
@@ -93,7 +94,7 @@ public class MenuBar : Surface
                     void S_(bool rt) { App.ClosePopovers(); Tray.Send(ic, rt, false, X + (int)((ix + 13) * S), Y + (int)(BarH * S)); }
                     Area(id, ix, 0, 27, BarH, () => S_(false)).Right = () => S_(true);
                 }
-            r -= full; Ic("more", 28, x => { float d = tray.V > .5f ? -1 : 1; for (int j = 0; j < 2; j++) { float q = x - 2.5f + j * 6; Line(q + 2 * -d, 15, q + 2 * d, 10.5f, c, 1.4f); Line(q + 2 * -d, 15, q + 2 * d, 19.5f, c, 1.4f); } }, () => { Config.I.TrayOpen = !Config.I.TrayOpen; Config.Save(); Dirty = true; });
+            r -= full; Ic("more", 28, x => { float d = tray.V > .5f ? -1 : 1; for (int j = 0; j < 2; j++) { float q = x - 2.5f + j * 6; Line(q + 2 * -d, 15, q + 2 * d, 10.5f, c, 1.4f); Line(q + 2 * -d, 15, q + 2 * d, 19.5f, c, 1.4f); } }, () => { Config.I.TrayOpen = !Config.I.TrayOpen; Config.Save(); foreach (var o in App.Bars) o.Dirty = true; });
         }
         // which tray icon or status is under the mouse
         if (Media.Playing) Ui.After(90, () => { if (Media.Playing && Visible) Dirty = true; });
@@ -101,10 +102,11 @@ public class MenuBar : Surface
     int k; float tMusic;
     void Bars(float x, Color4 c) { tMusic += .09f; for (int i = 0; i < 4; i++) { float h = 4 + 5 * MathF.Abs(MathF.Sin(tMusic * (2.6f + i * .7f) + i * 1.3f)); Fill(x - 7.5f + i * 4.2f, 15 - h / 2 - .5f, 2.3f, h + 1, 1.15f, c); } }
 
-    void Pop(string tag, string page) { bool was = App.Control.Visible && App.Control.Tag == tag; App.ClosePopovers(); if (!was) App.Control.Open(page, tag, X + (int)((at[tag].x + at[tag].w) * S)); }
+    public float SpotOf(string id) => at.TryGetValue(id, out var a) ? a.x + a.w / 2 : 900;
+    void Pop(string tag, string page) { bool was = App.Control.Visible && App.Control.Tag == tag && App.Control.D == D; App.ClosePopovers(); if (!was) App.Control.Open(page, tag, X + (int)((at[tag].x + at[tag].w) * S), D); }
     void Menu(string id, float x, float w)
     {
-        var a = Area(id, x, 0, w, BarH, () => { bool same = App.Popup.Visible && App.Popup.Tag == id; App.ClosePopovers(); if (!same) Drop(id, x); });
+        var a = Area(id, x, 0, w, BarH, () => { bool same = App.Popup.Visible && App.Popup.Owner == this && App.Popup.Tag == id; App.ClosePopovers(); if (!same) Drop(id, x); });
         a.Enter = () => { if (App.Popup.Visible && App.Popup.Owner == this && App.Popup.Tag != id) Drop(id, x); };
     }
     void Drop(string id, float x) => App.Popup.Open(this, Build(id), X + (int)(x * S), Y + (int)((BarH + 4) * S), false, id);
@@ -118,7 +120,7 @@ public class MenuBar : Surface
         switch (id)
         {
             case "logo":
-                return new() { new("About Flipside", () => App.OpenSettings("About")), L, new("Settings…", () => App.OpenSettings("Appearance")), new("Windows Settings…", () => N.Open("ms-settings:")), new("Task Manager", () => N.Open("taskmgr.exe")), L,
+                return new() { new("About Flipside", () => App.OpenSettings("About")), new("Wallpapers…", () => App.OpenSettings("Wallpaper")), L, new("Settings…", () => App.OpenSettings("Appearance")), new("Windows Settings…", () => N.Open("ms-settings:")), new("Task Manager", () => N.Open("taskmgr.exe")), L,
                     new("Sleep", Actions.Sleep), new("Restart…", Actions.Restart), new("Shut Down…", Actions.ShutDown), L, new("Lock Screen", Actions.Lock, "Win+L"), L, new("Quit Flipside", App.Quit) };
             case "app":
                 var it = Apps.ActiveApp; return new() { new("New Window", () => { if (it != null) Apps.Start(it); }) { Off = it == null }, L, new("Hide " + Apps.ActiveName, () => { foreach (var q in it?.Wins.ToArray() ?? Array.Empty<IntPtr>()) N.ShowWindowAsync(q, 6); }) { Off = it == null }, new("Show Desktop", Actions.Desktop, "Win+D"), L, new("Quit " + Apps.ActiveName, () => { foreach (var q in it.Wins.ToArray()) N.PostMessage(q, 0x10, 0, 0); }) { Off = it == null } };

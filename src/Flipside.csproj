@@ -12,11 +12,14 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Flipside.ico</ApplicationIcon>
     <AssemblyName>Flipside</AssemblyName>
+    <Version>1.0.1</Version>
     <RootNamespace>Flipside</RootNamespace>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <NoWarn>CA1416;CS0649;CS0169;CS0414;WFO0003</NoWarn>
-    <TieredPGO>true</TieredPGO>
+    <TieredPGO>false</TieredPGO>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
   <ItemGroup><Using Include="System.IO" /></ItemGroup>
   <ItemGroup>
@@ -24,5 +27,6 @@
     <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />
     <PackageReference Include="Vortice.DirectComposition" Version="3.9.0" />
     <PackageReference Include="Vortice.D3DCompiler" Version="3.9.0" />
+    <PackageReference Include="Anthropic" Version="13.25.0" />
   </ItemGroup>
 </Project>

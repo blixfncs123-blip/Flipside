@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Runtime.InteropServices;
 using SharpGen.Runtime;
 using Vortice;
@@ -37,30 +37,28 @@ public static class Gpu
     public static ID3D11Device Dev; public static ID3D11DeviceContext Ctx; public static IDXGIDevice Dxgi; public static IDXGIFactory2 Factory;
     public static ID2D1Factory1 D2F; public static ID2D1Device D2D; public static ID2D1DeviceContext Dc;
     public static IDWriteFactory DW; public static IDCompositionDevice Comp;
-    public static ID3D11Texture2D Desk; public static ID3D11ShaderResourceView DeskSrv;
-    static ID3D11VertexShader vs; static ID3D11PixelShader psGlass, psCard; static ID3D11Buffer cb;
-    static ID3D11SamplerState samp; static ID3D11BlendState blend;
-    public static RECT Mon; public static float Scale = 1;
-    static IDXGIOutput output;
-
-    const int LumMip = 5;
-    static ID3D11Texture2D lumTex; static byte[] lum; static int lumW, lumH;
+    /// <summary>Every screen, the main one first.</summary>
+    public static readonly List<Display> Displays = new(); public static Display Main; public static ID3D11Texture2D Desk => Main.Desk;
+    public static RECT Mon => Main.Mon; public static float Scale => Main.Scale;
+    public static Display At(int x, int y) => Displays.Find(d => x >= d.Mon.L && x < d.Mon.R && y >= d.Mon.T && y < d.Mon.B) ?? Main;
+    static ID3D11VertexShader vs; internal static ID3D11VertexShader vsFull; internal static ID3D11PixelShader psHalf; static ID3D11PixelShader psGlass, psCard; static ID3D11Buffer cb;
+    internal static ID3D11SamplerState samp; static ID3D11BlendState blend;
 
     public static void Init()
     {
         using (var f = DXGI.CreateDXGIFactory1<IDXGIFactory1>())
         {
-            IDXGIAdapter1 pick = null;
-            for (uint a = 0; pick == null && f.EnumAdapters1(a, out var ad).Success; a++)
+            IDXGIAdapter1 pick = null; var all = new List<(IDXGIAdapter1 ad, Display d)>();
+            for (uint a = 0; f.EnumAdapters1(a, out var ad).Success; a++)
                 for (uint o = 0; ad.EnumOutputs(o, out var op).Success; o++)
                 {
-                    var c = op.Description.DesktopCoordinates;
-                    if (c.Left == 0 && c.Top == 0) { pick = ad; output = op; Mon = new RECT(c.Left, c.Top, c.Right, c.Bottom); break; }
-                    op.Dispose();
+                    var q = op.Description; var c = q.DesktopCoordinates; if (!q.AttachedToDesktop || c.Right <= c.Left || all.Any(x => x.d.Name == q.DeviceName)) { op.Dispose(); continue; }
+                    var d = new Display { Name = q.DeviceName, Mon = new RECT(c.Left, c.Top, c.Right, c.Bottom), Main = pick == null && c.Left == 0 && c.Top == 0, Output = op }; if (d.Main) { pick = ad; Main = d; } all.Add((ad, d));
                 }
+            if (Main == null && all.Count > 0) { pick = all[0].ad; Main = all[0].d; Main.Main = true; }
+            foreach (var (ad, d) in all.OrderByDescending(x => x.d.Main).ThenBy(x => x.d.Mon.L)) { d.Blind = ad != pick; d.Scale = Display.ScaleOf(d.Mon); Displays.Add(d); }
             D3D11.D3D11CreateDevice(pick, DriverType.Unknown, DeviceCreationFlags.BgraSupport, new[] { FeatureLevel.Level_11_0 }, out Dev, out Ctx).CheckError();
         }
-        if (Film.On) { Mon = new RECT(0, 0, Film.SW, Film.SH); }
         using (var mt = Ctx.QueryInterface<ID3D11Multithread>()) mt.SetMultithreadProtected(true);
         Dxgi = Dev.QueryInterface<IDXGIDevice>();
         using (var ad = Dxgi.GetAdapter()) Factory = ad.GetParent<IDXGIFactory2>();
@@ -71,16 +69,14 @@ public static class Gpu
         Comp = DComp.DCompositionCreateDevice<IDCompositionDevice>(Dxgi);
 
         vs = Dev.CreateVertexShader(Shader("vs", "vs_5_0"));
+        vsFull = Dev.CreateVertexShader(Shader("full", "vs_5_0"));
         psGlass = Dev.CreatePixelShader(Shader("glass", "ps_5_0"));
         psCard = Dev.CreatePixelShader(Shader("card", "ps_5_0"));
         cb = Dev.CreateBuffer((uint)Marshal.SizeOf<GlassCB>(), BindFlags.ConstantBuffer);
         samp = Dev.CreateSamplerState(new SamplerDescription { Filter = Filter.MinMagMipLinear, AddressU = TextureAddressMode.Mirror, AddressV = TextureAddressMode.Mirror, AddressW = TextureAddressMode.Clamp, MaxLOD = float.MaxValue, MaxAnisotropy = 1 });
         blend = Dev.CreateBlendState(new BlendDescription(Blend.One, Blend.InverseSourceAlpha, Blend.One, Blend.InverseSourceAlpha));
 
-        Desk = Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)Mon.W, (uint)Mon.H, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, ResourceUsage.Default, CpuAccessFlags.None, 1, 0, ResourceOptionFlags.GenerateMips));
-        DeskSrv = Dev.CreateShaderResourceView(Desk);
-        lumW = Math.Max(1, Mon.W >> LumMip); lumH = Math.Max(1, Mon.H >> LumMip);
-        lumTex = Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)lumW, (uint)lumH, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
+        psHalf = Dev.CreatePixelShader(Shader("half_", "ps_5_0")); Main.Create();
     }
 
     public static byte[] Shader(string entry, string profile, string extra = "")
@@ -90,7 +86,7 @@ public static class Gpu
         return code.AsBytes();
     }
 
-    public static unsafe void Shape(ID3D11RenderTargetView rtv, int w, int h, in GlassCB c, ID3D11ShaderResourceView tex, ID3D11PixelShader own = null)
+    public static unsafe void Shape(ID3D11RenderTargetView rtv, int w, int h, in GlassCB c, ID3D11ShaderResourceView tex, ID3D11PixelShader own = null, ID3D11ShaderResourceView desk = null)
     {
         Ctx.OMSetRenderTargets(rtv);
         Ctx.RSSetViewport(0, 0, w, h);
@@ -99,104 +95,14 @@ public static class Gpu
         fixed (GlassCB* p = &c) Ctx.UpdateSubresource(cb, 0, null, (IntPtr)p, 0, 0);
         Ctx.VSSetShader(vs); Ctx.PSSetShader(own ?? (tex == null ? psGlass : psCard));
         Ctx.VSSetConstantBuffer(0, cb); Ctx.PSSetConstantBuffer(0, cb);
-        Ctx.PSSetSampler(0, samp); Ctx.PSSetShaderResource(0, own != null ? tex : tex ?? DeskSrv);
+        Ctx.PSSetSampler(0, samp); Ctx.PSSetShaderResource(0, own != null ? tex : tex ?? desk ?? Main.DeskSrv);
         Ctx.OMSetBlendState(blend);
         Ctx.Draw(4, 0);
     }
 
-    /// <summary>Average brightness (0..1) of what's behind a monitor-space rectangle.</summary>
-    public static float Brightness(int x, int y, int w, int h)
-    {
-        if (lum == null) return .3f;
-        int x0 = Math.Clamp(x >> LumMip, 0, lumW - 1), x1 = Math.Clamp((x + w) >> LumMip, x0, lumW - 1);
-        int y0 = Math.Clamp(y >> LumMip, 0, lumH - 1), y1 = Math.Clamp((y + h) >> LumMip, y0, lumH - 1);
-        float s = 0; int n = 0;
-        for (int j = y0; j <= y1; j++) for (int i = x0; i <= x1; i++) { int k = (j * lumW + i) * 4; s += (lum[k] * .11f + lum[k + 1] * .59f + lum[k + 2] * .3f) / 255f; n++; }
-        return s / n;
-    }
-
-    // ---------- live backdrop ----------
-
-    public static volatile int Seq;                 // goes up each time the backdrop changes
-    public static volatile bool Paused, OneShot;    // Paused: glass keeps its last picture. OneShot: take one picture, then pause.
     public static volatile int Fps = 30;
     public static IntPtr Wake;                      // event the UI loop waits on
-    public static Func<RECT, bool> Cares = _ => true;
-    public static int Frames, Skipped; public static double CopyMs;
-    static long lastLum;
-
-    public static void StartCapture() => new Thread(CaptureLoop) { IsBackground = true, Name = "backdrop", Priority = ThreadPriority.AboveNormal }.Start();
-
-    // the last few moments of the whole screen, for the window animations
-    static readonly ID3D11Texture2D[] moment = new ID3D11Texture2D[7]; static readonly long[] momentAt = new long[7]; static int momentNow; static long turned;
-    static void Remember(ID3D11Texture2D t, long now)
-    {
-        if (now - turned > 45) { momentNow = (momentNow + 1) % 7; turned = now; } int i = momentNow; moment[i] ??= Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)Mon.W, (uint)Mon.H, 1, 1, BindFlags.ShaderResource));
-        Ctx.CopySubresourceRegion(moment[i], 0, 0, 0, 0, t, 0); momentAt[i] = now;
-    }
-    /// <summary>The newest picture of the screen taken before this time. Call with the lock held.</summary>
-    public static ID3D11Texture2D Recent(int tick, int back)
-    {
-        // a window can be on screen a little before its event arrives, so look a bit further back
-        ID3D11Texture2D best = null; for (int k = 0; k < 7; k++) { int i = (momentNow - k + 7) % 7; if (moment[i] == null) break; best = moment[i]; if ((int)momentAt[i] - tick < -back) break; } return best;
-    }
-
-    static void CaptureLoop()
-    {
-        IDXGIOutputDuplication dup = null; long busyAt = 0; var rects = new RawRect[256]; var moves = new OutduplMoveRect[64]; bool first = true;
-        while (true)
-        {
-            try
-            {
-                if (Paused && !OneShot) { Thread.Sleep(30); continue; }
-                if (dup == null)
-                {
-                    lock (Lock) { using var o5 = output.QueryInterface<IDXGIOutput5>(); dup = o5.DuplicateOutput1(Dev, new[] { Format.B8G8R8A8_UNorm }); }
-                    first = true;
-                }
-                // Never wait for a new picture inside Windows' own call: it holds on to the graphics card's lock while it waits, and with
-                // the drawing thread holding ours the two can wait for each other for ever. So look, and if there's nothing, sleep a little.
-                SharpGen.Runtime.Result r; OutduplFrameInfo info; IDXGIResource res; lock (Lock) r = dup.AcquireNextFrame(0, out info, out res);
-                if (r == Vortice.DXGI.ResultCode.WaitTimeout) { Thread.Sleep(Environment.TickCount64 - busyAt < 400 ? 5 : 12); continue; }
-                r.CheckError();
-                long t0 = busyAt = Environment.TickCount64;
-                bool useful = first || OneShot;
-                if (!useful && info.LastPresentTime != 0) lock (Lock)
-                {
-                    useful = info.TotalMetadataBufferSize == 0;
-                    if (dup.GetFrameDirtyRects((uint)(rects.Length * 16), rects, out uint need).Success)
-                        for (int i = 0; i < need / 16 && !useful; i++) useful = Cares(new RECT(rects[i].Left, rects[i].Top, rects[i].Right, rects[i].Bottom));
-                    else useful = true;
-                    if (!useful && dup.GetFrameMoveRects((uint)(moves.Length * 24), moves, out uint mneed).Success && mneed > 0) useful = true;
-                }
-                if (WinAnim.Want && info.LastPresentTime != 0) lock (Lock) { using var all = res.QueryInterface<ID3D11Texture2D>(); Remember(all, t0); }
-                if (useful)
-                {
-                    lock (Lock)
-                    {
-                        using var tex = res.QueryInterface<ID3D11Texture2D>();
-                        Ctx.CopySubresourceRegion(Desk, 0, 0, 0, 0, tex, 0);
-                        Ctx.GenerateMips(DeskSrv);
-                        if (t0 - lastLum > 400 || first || OneShot) { lastLum = t0; ReadLum(); }
-                    }
-                    CopyMs += Environment.TickCount64 - t0; first = false; Frames++; Seq++;
-                    if (OneShot) OneShot = false;
-                    N.SetEvent(Wake);
-                }
-                else Skipped++;
-                lock (Lock) { res.Dispose(); dup.ReleaseFrame(); }
-                if (!useful) Thread.Sleep(33); // the next frame still brings everything that changed meanwhile, so nothing is missed
-                if (useful) { int left = 1000 / Math.Max(5, Fps) - (int)(Environment.TickCount64 - t0); if (left > 0) Thread.Sleep(left); }
-            }
-            catch (Exception e)
-            {
-                // Lost on resolution changes, the lock screen and admin prompts. Just open it again.
-                if (dup != null) Log.Write("backdrop restart: " + e.Message);
-                try { lock (Lock) dup?.Dispose(); } catch { }
-                dup = null; Thread.Sleep(600);
-            }
-        }
-    }
+    public static int Frames, Skipped; public static double CopyMs; public static bool Whole;
 
     /// <summary>A small picture of the bare desktop, for the previews in Settings.</summary>
     public static System.Windows.Media.Imaging.BitmapSource Wallpaper;
@@ -204,16 +110,6 @@ public static class Gpu
     {
         int w = Mon.W / 2, h = Mon.H / 2; byte[] b; lock (Lock) { using var t = Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.ShaderResource)); Ctx.CopySubresourceRegion(t, 0, 0, 0, 0, Desk, 1); b = ReadBack(t, w, h); }
         for (int i = 3; i < b.Length; i += 4) b[i] = 255; var s = System.Windows.Media.Imaging.BitmapSource.Create(w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, b, w * 4); s.Freeze(); Wallpaper = s;
-    }
-
-    public static unsafe void ReadLum()
-    {
-        Ctx.CopySubresourceRegion(lumTex, 0, 0, 0, 0, Desk, LumMip);
-        var m = Ctx.Map(lumTex, 0, MapMode.Read);
-        var b = new byte[lumW * lumH * 4];
-        for (int y = 0; y < lumH; y++) Marshal.Copy(m.DataPointer + y * (int)m.RowPitch, b, y * lumW * 4, lumW * 4);
-        Ctx.Unmap(lumTex, 0);
-        lum = b;
     }
 
     /// <summary>Copies any BGRA texture back to memory (used for the built-in screenshot).</summary>
@@ -238,6 +134,9 @@ V vs(uint id:SV_VertexID){
   float2 wp=float2(lp.x*c-lp.y*s,lp.x*s+lp.y*c)+rect.xy+h;
   V o; o.pos=float4(wp.x/surf.x*2-1,1-wp.y/surf.y*2,0,1); o.lp=lp; return o;
 }
+
+float4 full(uint id:SV_VertexID):SV_Position{ return float4(float2(id&1,id>>1)*float2(2,-2)+float2(-1,1),0,1); }
+float4 half_(float4 p:SV_Position):SV_Target{ float w,h; T.GetDimensions(w,h); return T.SampleLevel(S,p.xy*2/float2(w,h),0); }
 
 float box(float2 p,float2 b,float r,float n){
   float2 q=abs(p)-b+r, m=max(q,0);
@@ -271,7 +170,9 @@ float4 glass(V i):SV_Target{
   float d=shape(i.lp);
   float aa=saturate(.5-d);
   float sa=0;
-  if(p1.y>0){ float ds=max(shape(i.lp-float2(0,p1.z*.22)),0)/(p1.z*.62); sa=p1.y*exp(-ds*ds)*(1-aa); float2 ed=min(i.pos.xy,surf.xy-i.pos.xy); sa*=smoothstep(0,p1.z*.9,min(ed.x,ed.y)); } // always gone before the window's own edge
+  if(p1.y>0){ // a wide soft shadow, plus a tight one right under the edge so the glass sits on something
+    float ds=max(shape(i.lp-float2(0,p1.z*.30)),0)/(p1.z*.66), dc=max(shape(i.lp-float2(0,1.5)),0)/(p1.z*.20);
+    sa=p1.y*(exp(-ds*ds)+.55*exp(-dc*dc))*(1-aa); float2 ed=min(i.pos.xy,surf.xy-i.pos.xy); sa*=smoothstep(0,p1.z*.9,min(ed.x,ed.y)); } // always gone before the window's own edge
   if(aa<=0) return float4(0,0,0,sa*p1.x);
 
   float2 e=float2(.8,0);
@@ -296,10 +197,14 @@ float4 glass(V i):SV_Target{
 
   // thin bright edge, strongest where the light hits (top) and leaves (bottom)
   float edge=smoothstep(1.35,.25,abs(ins-.7));
-  float dl=abs(dot(n,normalize(float2(-.34,-.94))));
-  float lit=p0.w*(.16+.84*dl*dl*dl);
-  c=lerp(c,1,saturate(edge*lit*.46));
-  c+=t*t*t*.07*p0.w*(.4+.6*dl);
+  float ln=dot(n,normalize(float2(-.42,-.91))), top=saturate(ln), low=saturate(-ln), dl=abs(ln);
+  float lit=p0.w*(.13+.95*top*top*top+.55*low*low*low*low);
+  c=lerp(c,1,saturate(edge*lit*.52));
+  float soft=1-L*.65;                                               // bright backgrounds need less added light
+  c+=t*t*t*(.03+.075*top)*p0.w*soft;                               // light caught inside the rounded edge
+  c+=low*low*t*(1-t)*.16*p0.w*soft;                                // and thrown across to the far side
+  float v=saturate(i.lp.y/rect.w+.5);
+  c+=(1-smoothstep(0,.62,v))*.030*p0.w*soft; c*=1-.07*p0.w*smoothstep(.55,1,v); // a gentle sheen from top to bottom
 
   c=lerp(c,fill.rgb,fill.a);
   c+=(noise(i.pos.xy)-.5)/255.0;

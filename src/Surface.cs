@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Drawing;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -53,7 +53,12 @@ public abstract class Surface
     public bool Dirty = true, Animating; public int SeenSeq = -1;
     public virtual bool UsesBackdrop => true;
     protected virtual bool TakesFocus => false;
-    public float S => Gpu.Scale;
+    /// <summary>Lies on the desktop instead of floating above everything.</summary>
+    protected virtual bool Behind => false;
+    /// <summary>False while it is too soon to redo the glass just because the picture behind moved.</summary>
+    public virtual bool Due => true;
+    /// <summary>The monitor this panel is on.</summary>
+    public Display D; public float S => D.Scale;
     IDXGISwapChain1 sc; ID3D11RenderTargetView rtv; ID2D1Bitmap1 target; IDCompositionTarget ct; IDCompositionVisual cv;
     class Layer { public List<Glass> G; public ID2D1CommandList C; public ID2D1Bitmap1 Flat; public bool Ink; public void Free() { C?.Dispose(); Flat?.Dispose(); } }
     readonly List<Layer> layers = new(); protected bool inked; int still; public static readonly Dictionary<string, (int n, double t)> Times = new(); List<Glass> glass = new(); ID2D1CommandList cmd;
@@ -62,15 +67,16 @@ public abstract class Surface
     protected float A = 1;       // extra opacity for everything drawn
     bool affinityOn = true;
 
-    protected Surface(string title, int x, int y, int w, int h, bool clickThrough = false)
+    protected Surface(string title, int x, int y, int w, int h, bool clickThrough = false, Display on = null)
     {
+        D = on ?? Gpu.Main;
         if (!registered)
         {
             var wc = new WNDCLASSEX { cbSize = Marshal.SizeOf<WNDCLASSEX>(), lpfnWndProc = Marshal.GetFunctionPointerForDelegate(proc), hInstance = N.GetModuleHandle(null), lpszClassName = "FlipsideSurface", hCursor = N.LoadCursor(0, 32512) };
             N.RegisterClassEx(ref wc); registered = true;
         }
         X = x; Y = y; W = w; H = h;
-        uint ex = 0x00200000 | 0x80 | 0x8; // no redirection bitmap, tool window, topmost
+        uint ex = 0x00200000 | 0x80 | (Behind ? 0u : 0x8); // no redirection bitmap, tool window, topmost
         if (!TakesFocus) ex |= 0x08000000; // never steals focus
         if (clickThrough) ex |= 0x20 | 0x80000;
         Hwnd = N.CreateWindowEx(ex, "FlipsideSurface", title, 0x80000000, x, y, w, h, 0, 0, N.GetModuleHandle(null), 0);
@@ -79,7 +85,7 @@ public abstract class Surface
         int no = 1; N.DwmSetWindowAttribute(Hwnd, 3, ref no, 4); // no window animations
         lock (Gpu.Lock)
         {
-            sc = Gpu.Factory.CreateSwapChainForComposition(Gpu.Dev, Desc(w, h));
+            sc = Gpu.Factory.CreateSwapChainForComposition(Gpu.Dev, Desc(Small, Small)); // full size only while it is on screen
             Gpu.Comp.CreateTargetForHwnd(Hwnd, true, out ct).CheckError();
             cv = Gpu.Comp.CreateVisual(); cv.SetContent(sc); ct.SetRoot(cv); Gpu.Comp.Commit();
             MakeTarget();
@@ -94,6 +100,20 @@ public abstract class Surface
         target = Gpu.Dc.CreateBitmapFromDxgiSurface(s, new BitmapProperties1(new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied), 96, 96, BitmapOptions.Target | BitmapOptions.CannotDraw));
     }
 
+    // A hidden panel keeps a tiny buffer instead of a full one, so it costs next to no graphics memory.
+    const int Small = 8; bool resting = true; long hiddenAt;
+    void Buffers(int w, int h)
+    {
+        Gpu.Dc.Target = null; Gpu.Ctx.OMSetRenderTargets((ID3D11RenderTargetView)null); rtv.Dispose(); target.Dispose(); Gpu.Ctx.Flush();
+        sc.ResizeBuffers(2, (uint)w, (uint)h, Format.B8G8R8A8_UNorm).CheckError(); MakeTarget();
+    }
+    /// <summary>Called now and then: lets go of the memory of a panel that has been closed for a while.</summary>
+    public void Rest()
+    {
+        if (OnScreen || resting || Clock.Now - hiddenAt < 5000) return;
+        lock (Gpu.Lock) { resting = true; foreach (var l in layers) l.Free(); layers.Clear(); Buffers(Small, Small); }
+    }
+
     public void ApplyAffinity(bool on) { affinityOn = on; N.SetWindowDisplayAffinity(Hwnd, on ? 0x11u : 0u); }
 
     public void Place(int x, int y, int w, int h)
@@ -102,28 +122,23 @@ public abstract class Surface
         if (size)
         {
             W = w; H = h;
-            lock (Gpu.Lock)
-            {
-                Gpu.Dc.Target = null; Gpu.Ctx.OMSetRenderTargets((ID3D11RenderTargetView)null);
-                rtv.Dispose(); target.Dispose(); Gpu.Ctx.Flush();
-                sc.ResizeBuffers(2, (uint)w, (uint)h, Format.B8G8R8A8_UNorm).CheckError(); MakeTarget();
-            }
+            if (!resting) lock (Gpu.Lock) Buffers(w, h);
         }
-        if (!Film.On) N.SetWindowPos(Hwnd, N.TOPMOST, x, y, w, h, N.SWP_NOACTIVATE); Dirty = true;
+        N.SetWindowPos(Hwnd, Behind ? 0 : N.TOPMOST, x, y, w, h, N.SWP_NOACTIVATE | (Behind ? N.SWP_NOZORDER : 0)); Dirty = true;
     }
 
     public virtual void Show()
     {
         if (Visible) return;
+        if (UsesBackdrop) lock (Gpu.Lock) D.CatchUp();
         Closing = false; Visible = true; Dirty = true; Render(1 / 60f);
-        if (Film.On) return;
-        N.SetWindowPos(Hwnd, N.TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_SHOW | N.SWP_NOACTIVATE);
+        N.SetWindowPos(Hwnd, Behind ? 0 : N.TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_SHOW | N.SWP_NOACTIVATE | (Behind ? N.SWP_NOZORDER : 0));
         if (TakesFocus) N.Focus(Hwnd);
     }
     public virtual void Hide()
     {
         if (!Visible) return;
-        Visible = false; Inside = false; Hot = Pressed = null; grab = null;
+        Visible = false; Inside = false; Hot = Pressed = null; grab = null; hiddenAt = Clock.Now;
         if (!ClosesSoftly) { N.ShowWindow(Hwnd, 0); return; }
         Closing = true; closeT = 0; closeStart = Clock.Now; Dirty = true; BeginClose();
     }
@@ -157,8 +172,9 @@ public abstract class Surface
     {
         lock (Gpu.Lock)
         {
+            if (resting) { long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); resting = false; Buffers(W, H); Times.TryGetValue("wake", out var wk); Times["wake"] = (wk.n + 1, wk.t + System.Diagnostics.Stopwatch.GetElapsedTime(t1).TotalMilliseconds); }
             // When only the picture behind has changed, the text and icons from last time are reused as they are.
-            long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); bool redraw = Dirty || Animating || layers.Count == 0; SeenSeq = Gpu.Seq;
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); bool redraw = Dirty || Animating || layers.Count == 0; SeenSeq = D.Seq;
             if (redraw)
             {
                 Dirty = false; Animating = Closing; if (Closing) closeT += dt; A = 1; foreach (var o in layers) o.Free(); still = 0;
@@ -170,15 +186,15 @@ public abstract class Surface
             if (!redraw && ++still == 2) Flatten();
             if (!Paint(rtv)) foreach (var l in layers)
             {
-                foreach (var q in l.G) Gpu.Shape(rtv, W, H, ToCB(q), q.Tex);
+                foreach (var q in l.G) Gpu.Shape(rtv, W, H, ToCB(q), q.Tex, null, D.DeskSrv);
                 if (!l.Ink) continue;
                 Gpu.Dc.Target = target; Gpu.Dc.BeginDraw(); Gpu.Dc.Transform = Matrix3x2.Identity;
                 if (l.Flat != null) Gpu.Dc.DrawBitmap(l.Flat, null, 1, InterpolationMode.NearestNeighbor, null, null); else Gpu.Dc.DrawImage(l.C);
                 Gpu.Dc.EndDraw(); Gpu.Dc.Target = null;
             }
-            if (!Film.On) sc.Present(0);
+            sc.Present(0);
             if (redraw) last = new List<Hit>(hits);
-            var name = GetType().Name + (redraw ? " full" : " glass"); Times.TryGetValue(name, out var tm); Times[name] = (tm.n + 1, tm.t + System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+            var name = GetType().Name + (D.Main ? "" : " 2") + (redraw ? " full" : " glass"); Times.TryGetValue(name, out var tm); Times[name] = (tm.n + 1, tm.t + System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
         }
     }
     /// <summary>Turns text and icons into one plain picture each, which is much cheaper to repeat while only the wallpaper moves.</summary>
@@ -203,8 +219,8 @@ public abstract class Surface
     GlassCB ToCB(in Glass g) => new()
     {
         Rect = new Vector4(g.X, g.Y, g.W, g.H) * S,
-        Surf = new Vector4(W, H, X - Gpu.Mon.L, Y - Gpu.Mon.T),
-        Desk = new Vector4(Gpu.Mon.W, Gpu.Mon.H, g.R * S, g.Corner < 2 ? 2 : g.Corner),
+        Surf = new Vector4(W, H, X - D.Mon.L, Y - D.Mon.T),
+        Desk = new Vector4(D.Mon.W, D.Mon.H, g.R * S, g.Corner < 2 ? 2 : g.Corner),
         Tint = new Vector4(g.Tint.R, g.Tint.G, g.Tint.B, g.Tint.A),
         P0 = new Vector4(g.Blur * S, g.Bevel * S, g.Bend * S, g.Rim),
         P1 = new Vector4(g.Alpha, g.ShadowA, g.ShadowS * S, g.Sat),
@@ -216,7 +232,7 @@ public abstract class Surface
     /// <summary>The standard glass look, shaped by the sliders in Settings.</summary>
     protected Glass MakeGlass(float x, float y, float w, float h, float r, float strength = 1)
     {
-        var c = Config.I; bool light = Theme.Light; float t = c.GlassTint, o = c.GlassOpacity;
+        var c = Config.I; bool light = Theme.Light; float t = c.GlassTint, o = c.GlassOpacity + (D.Blind ? .45f : 0);
         return new Glass
         {
             X = x, Y = y, W = w, H = h, R = r, Corner = 2, Blur = 2.5f + t * 16, Bevel = Math.Min(Math.Min(w, h) * .42f, 26), Bend = Math.Min(Math.Min(w, h) * .55f, 34) * strength,
@@ -266,10 +282,20 @@ public abstract class Surface
     public void FillPublic(float x, float y, float w, float h, float r, Color4 c, bool rim = false)
     {
         Fill(x, y, w, h, r, c); if (!rim || w < 8) return;
-        using var st = Gpu.Dc.CreateGradientStopCollection(new[] { new GradientStop { Position = 0, Color = new Color4(1, 1, 1, .42f * A) }, new GradientStop { Position = .5f, Color = new Color4(1, 1, 1, .10f * A) }, new GradientStop { Position = 1, Color = new Color4(1, 1, 1, .30f * A) } });
-        using var lg = Gpu.Dc.CreateLinearGradientBrush(new LinearGradientBrushProperties(new Vector2(x, y), new Vector2(x + w * .25f, y + h)), st);
+        rimStops ??= Gpu.Dc.CreateGradientStopCollection(new[] { new GradientStop { Position = 0, Color = new Color4(1, 1, 1, .42f) }, new GradientStop { Position = .5f, Color = new Color4(1, 1, 1, .10f) }, new GradientStop { Position = 1, Color = new Color4(1, 1, 1, .30f) } });
+        using var lg = Gpu.Dc.CreateLinearGradientBrush(new LinearGradientBrushProperties(new Vector2(x, y), new Vector2(x + w * .25f, y + h)), rimStops); lg.Opacity = A;
         Gpu.Dc.DrawRoundedRectangle(new RoundedRectangle(new RectangleF(x + .5f, y + .5f, w - 1, h - 1), r, r), lg, 1);
     }
+    static ID2D1GradientStopCollection rimStops; static readonly Dictionary<(Color4, Color4), ID2D1GradientStopCollection> tileStops = new(); // made once, as they are slow to make
+    /// <summary>An icon tile: a little lighter at the top than the bottom, with a lit edge.</summary>
+    public void TileFill(float x, float y, float s, float r, Color4 a, Color4 b)
+    {
+        inked = true; if (!tileStops.TryGetValue((a, b), out var st)) tileStops[(a, b)] = st = Gpu.Dc.CreateGradientStopCollection(new[] { new GradientStop { Position = 0, Color = a }, new GradientStop { Position = 1, Color = b } });
+        using var lg = Gpu.Dc.CreateLinearGradientBrush(new LinearGradientBrushProperties(new Vector2(x, y), new Vector2(x, y + s)), st); lg.Opacity = A;
+        Gpu.Dc.FillRoundedRectangle(new RoundedRectangle(new RectangleF(x, y, s, s), r, r), lg); FillPublic(x, y, s, s, r, new Color4(0, 0, 0, 0), true);
+    }
+    /// <summary>A soft shadow under a solid tile.</summary>
+    public void TileShadow(float x, float y, float s, float r) { for (int i = 4; i >= 1; i--) { float g = i * s * .014f; Fill(x - g, y - g + s * .035f, s + g * 2, s + g * 2, r + g, Black(.055f)); } }
     public ID2D1Brush BrushPublic(Color4 c) => Brush(c);
     protected void Stroke(float x, float y, float w, float h, float r, Color4 c, float t = 1) => Gpu.Dc.DrawRoundedRectangle(new RoundedRectangle(new RectangleF(x, y, w, h), r, r), Brush(c), t);
     protected void Dot(float cx, float cy, float r, Color4 c) => Gpu.Dc.FillEllipse(new Ellipse(new Vector2(cx, cy), r, r), Brush(c));
@@ -339,19 +365,33 @@ public abstract class Surface
     }
     void SetHot(Hit q) { if (q?.Id == Hot) return; Hot = q?.Id; Dirty = true; q?.Enter?.Invoke(); }
     /// <summary>Pretends the mouse is here. Only the test script uses this.</summary>
-    public void Poke(float x, float y, int press) { IntPtr l = (IntPtr)(((int)(y * S) << 16) | ((int)(x * S) & 0xFFFF)); Inside = true; Mouse(0x200, 0, l); if (press == 1) { Mouse(0x201, 0, l); Mouse(0x202, 0, l); } else if (press == 2) Mouse(0x205, 0, l); }
+    public void Poke(float x, float y, int press) { poked = Clock.Now; IntPtr l = (IntPtr)(((int)(y * S) << 16) | ((int)(x * S) & 0xFFFF)); Inside = true; Mouse(0x200, 0, l); if (press == 1) { Mouse(0x201, 0, l); Mouse(0x202, 0, l); } else if (press == 2) Mouse(0x205, 0, l); }
+    /// <summary>For testing: presses, then lets go after the mouse has already left.</summary>
+    public void LoseGrab() { IntPtr l = (IntPtr)(((int)(My * S) << 16) | ((int)(Mx * S) & 0xFFFF)); Mouse(0x201, 0, l); Mouse(0x2A3, 0, 0); grab = null; Pressed = null; dragging = false; N.ReleaseCapture(); poked = -9999; }
+    long poked = -9999;
+    /// <summary>Windows doesn't always say when the mouse has left, for example after letting go of a button somewhere else. This looks for itself, so nothing stays lit up or grown.</summary>
+    public static void CheckMouse()
+    {
+        if (App.Hold) return; IntPtr under = 0; bool looked = false;
+        foreach (var s in All) { if (!s.Inside || !s.OnScreen || s.grab != null || Clock.Now - s.poked < 1500) continue; if (!looked) { looked = true; N.GetCursorPos(out var p); under = N.WindowFromPoint(p); } if (under != s.Hwnd) s.Leave(); }
+    }
     public void Leave() { if (!Inside) return; Inside = false; Mx = My = -1; SetHot(null); Left(); Dirty = true; }
     public ID3D11Texture2D Buffer() => sc.GetBuffer<ID3D11Texture2D>(0);
+    static POINT? pretend; protected static POINT Cursor { get { if (pretend is { } q) return q; N.GetCursorPos(out var p); return p; } }
     public void PokeDrag(float x1, float x2, float y)
     {
+        int sx = X, sy = Y; void Pretend(float x) => pretend = new POINT { X = sx + (int)(x * S), Y = sy + (int)(y * S) }; Pretend(x1);
         IntPtr At_(float x) => (IntPtr)(((int)(y * S) << 16) | ((int)(x * S) & 0xFFFF)); Inside = true; Mouse(0x200, 0, At_(x1)); Mouse(0x201, 0, At_(x1));
-        for (int i = 1; i <= 12; i++) { int n = i; Ui.After(i * 25, () => { Mouse(0x200, 0, At_(x1 + (x2 - x1) * n / 12)); if (n == 12) Mouse(0x202, 0, At_(x2)); }); }
+        for (int i = 1; i <= 12; i++) { int n = i; Ui.After(i * 25, () => { Pretend(x1 + (x2 - x1) * n / 12); Mouse(0x200, 0, At_(x1 + (x2 - x1) * n / 12)); if (n == 12) { Mouse(0x202, 0, At_(x2)); pretend = null; } }); }
     }
     public bool Contains(int sx, int sy) => Visible && sx >= X && sy >= Y && sx < X + W && sy < Y + H;
 
     public (byte[] px, int w, int h) Snapshot() { Render(0); /* the readable buffer is always one drawing behind */ using var t = sc.GetBuffer<ID3D11Texture2D>(0); return (Gpu.ReadBack(t, W, H), W, H); }
     protected static Color4 Rgb(int hex, float a = 1) => new(((hex >> 16) & 255) / 255f, ((hex >> 8) & 255) / 255f, (hex & 255) / 255f, a);
 }
+
+/// <summary>The time everything animates by, in milliseconds.</summary>
+public static class Clock { public static long Now => Environment.TickCount64; }
 
 /// <summary>Runs work on the drawing thread, plus simple repeating timers.</summary>
 public static class Ui
@@ -361,6 +401,7 @@ public static class Ui
     public static void Post(Action a) { q.Enqueue(a); N.SetEvent(Gpu.Wake); }
     public static void Every(int ms, Action a) => timers.Add((Clock.Now + ms, ms, a));
     public static void After(int ms, Action a) { if (Environment.CurrentManagedThreadId == App.UiThread) timers.Add((Clock.Now + ms, 0, a)); else Post(() => After(ms, a)); }
+    public static int Fired;
     static void Safe(Action a) { try { a(); } catch (Exception e) { Log.Write("ui " + e); } }
     public static int Run()
     {
@@ -369,7 +410,7 @@ public static class Ui
         for (int i = 0; i < timers.Count; i++)
         {
             var t = timers[i];
-            if (t.at <= now) { if (t.every > 0) timers[i] = (now + t.every, t.every, t.a); else timers.RemoveAt(i--); Safe(t.a); }
+            if (t.at <= now) { Fired++; if (t.every > 0) timers[i] = (now + t.every, t.every, t.a); else timers.RemoveAt(i--); Safe(t.a); }
         }
         foreach (var t in timers) next = Math.Min(next, t.at);
         return (int)Math.Clamp(next - Clock.Now, 1, 1000);

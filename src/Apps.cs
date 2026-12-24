@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -15,7 +15,7 @@ public class AppItem
 {
     public Kind Kind; public string Key, Name, Exe, Aumid, Launch; public bool Pinned;
     public List<IntPtr> Wins = new(); public bool Gone;
-    public Spring Appear = new(0, 260, 26), Shift = new(0, 420, 34); public float BounceT = -1;
+    public Spring Appear = new(0, 260, 26), Shift = new(0, 420, 34); public float BounceT = -1; public readonly Spring Mark = new(0, 300, 28);
     public string IconKey => Aumid != null && Apps.Known.TryGetValue(Aumid, out var nm) ? Apps.Resolve(Aumid, nm).icon : Exe != null && File.Exists(Exe) ? Exe : Launch;
 }
 
@@ -179,22 +179,36 @@ public static class Apps
         {
             Active = fg; ActiveApp = Items.Find(i => i.Wins.Contains(fg));
             var c = fg == 0 ? "" : N.Class(fg);
-            if (fp == me) ActiveName = "Flipside Settings";
+            if (fp == me) ActiveName = "Flipside";
             else if (ActiveApp != null) ActiveName = ActiveApp.Name;
             else if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "") ActiveName = "File Explorer";
             else if (IsAppWindow(fg)) { var (e, a) = Identify(fg); ActiveName = NameOf(e, a); }
         }
-        Fullscreen = IsFullscreen(fg);
+        if (IsFullscreen(fg)) Fullscreen = true;
         var sig = new HashCode(); sig.Add(Active); sig.Add(ActiveName); foreach (var i in Items) { sig.Add(i.Key); sig.Add(i.Name); sig.Add(i.Gone); sig.Add(i.Appear.Moving); foreach (var h in i.Wins) sig.Add(h); }
         int now = sig.ToHashCode(); if (now != lastSig) { lastSig = now; Changed?.Invoke(); }
     }
 
-    public static bool IsFullscreen(IntPtr h)
+    public static bool IsFullscreen(IntPtr h, Display on = null)
     {
-        if (h == 0 || !N.IsWindowVisible(h) || N.IsIconic(h)) return false; N.GetWindowThreadProcessId(h, out uint pid); if (pid == Environment.ProcessId) return false; // our own windows are never a game
+        if (h == 0 || !N.IsWindowVisible(h) || N.IsIconic(h)) return false; N.GetWindowThreadProcessId(h, out uint pid); if (pid == Environment.ProcessId) return false;
         var c = N.Class(h); if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "FlipsideSurface" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "MultitaskingViewFrame" or "ForegroundStaging") return false;
-        N.GetWindowRect(h, out var r); var m = Gpu.Mon; if (!(r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B)) return false;
+        N.GetWindowRect(h, out var r); var m = (on ?? Gpu.Main).Mon; if (!(r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B)) return false;
         return !N.IsZoomed(h) || ((long)N.GetWindowLongPtr(h, -16) & 0xC00000) == 0;
+    }
+
+    /// <summary>Which screens a game or video is covering completely right now.</summary>
+    public static HashSet<Display> Filled()
+    {
+        var full = new HashSet<Display>(); var fg = N.GetForegroundWindow(); foreach (var d in Gpu.Displays) if (IsFullscreen(fg, d)) full.Add(d);
+        var left = Gpu.Displays.Where(d => !full.Contains(d)).ToList(); if (left.Count == 0) return full;
+        // a video can fill one screen while you work on the other, so also look at the top window of each
+        N.EnumWindows((h, _) =>
+        {
+            if (!IsAppWindow(h) || N.IsIconic(h) || N.Class(h) == "FlipsideSurface") return true; N.GetWindowRect(h, out var r); var d = left.Find(x => { var m = x.Mon; int cx = (r.L + r.R) / 2, cy = (r.T + r.B) / 2; return cx >= m.L && cx < m.R && cy >= m.T && cy < m.B; });
+            if (d == null) return true; left.Remove(d); if (IsFullscreen(h, d)) full.Add(d); return left.Count > 0;
+        }, 0);
+        return full;
     }
 
     /// <summary>True when an open window on the main screen touches this box.</summary>
@@ -269,33 +283,59 @@ public static class Apps
 public static class Icons
 {
     public const int Size = 192;
-    static readonly ConcurrentDictionary<string, byte[]> raw = new(); static readonly Dictionary<string, ID2D1Bitmap1> done = new(); static readonly HashSet<string> busy = new();
-    static readonly BlockingCollection<Action> work = new();
-    static Icons() { for (int i = 0; i < 2; i++) { var t = new Thread(() => { foreach (var a in work.GetConsumingEnumerable()) try { a(); } catch (Exception e) { Log.Write("icon " + e.Message); } }) { IsBackground = true, Name = "icons" }; t.SetApartmentState(ApartmentState.STA); t.Start(); } }
+    static readonly ConcurrentDictionary<string, byte[]> raw = new(); static readonly Dictionary<string, ID2D1Bitmap1> done = new();
+    // Icons that are on the screen come first, then the ones about to scroll into view, then all the other apps, one at a time in the background.
+    class Job { public string Key, Path, Style, Shape; public int Colour, Px, Round; public bool Shown, Taken; }
+    static readonly Dictionary<string, Job> busy = new(); static readonly Queue<Job> now = new(), soon = new(), later = new(); static readonly object gate = new(); static int round; static string look;
+    static Icons() { for (int i = 0; i < 2; i++) { bool spare = i == 0; var t = new Thread(() => Work(spare)) { IsBackground = true, Name = "icons" }; t.SetApartmentState(ApartmentState.STA); t.Start(); } }
 
-    public static void Reset() { lock (Gpu.Lock) { foreach (var b in done.Values) b?.Dispose(); done.Clear(); busy.Clear(); } }
+    static void Work(bool spare)
+    {
+        while (true)
+        {
+            Job j = null; bool calm = false; lock (gate) while (j == null) { if (now.TryDequeue(out j) || soon.TryDequeue(out j) || spare && (calm = later.TryDequeue(out j))) { if (j.Taken) { j = null; calm = false; } else j.Taken = true; } else Monitor.Wait(gate); }
+            if (calm) Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
+            byte[] px = null; try { if (j.Round == round) { var r = j.Px == Size ? raw.GetOrAdd(j.Path, Load) : raw.TryGetValue(j.Path, out var had) ? had : Load(j.Path); px = r == null ? null : Bake(r, j.Style, j.Colour, j.Shape, j.Px); } } catch (Exception e) { Log.Write("icon " + e.Message); }
+            lock (Gpu.Lock) { if (j.Round == round) { done[j.Key] = px == null ? null : Upload(px, j.Px, j.Px); busy.Remove(j.Key); if (j.Shown) Ui.Post(() => { foreach (var s in Surface.All) s.Dirty = true; }); } }
+            if (calm) { Thread.CurrentThread.Priority = ThreadPriority.Normal; Thread.Sleep(8); }
+        }
+    }
+    static void Ask(string path, string style, int px, Queue<Job> q, bool shown)
+    {
+        var k = path + "|" + style + "|" + Config.I.IconShape + (style == "Tinted" ? Config.I.IconColour : 0) + "|" + px; if (done.ContainsKey(k)) return;
+        lock (gate)
+        {
+            if (!busy.TryGetValue(k, out var j)) busy[k] = j = new Job { Key = k, Path = path, Style = style, Shape = Config.I.IconShape, Colour = Config.I.IconColour, Px = px, Round = round };
+            else if (j.Shown || !shown && (q == later || soon.Contains(j))) return;
+            if (shown) j.Shown = true; if (!j.Taken) { q.Enqueue(j); Monitor.PulseAll(gate); }
+        }
+    }
+
+    public static void Reset() { lock (Gpu.Lock) { lock (gate) { round++; now.Clear(); soon.Clear(); later.Clear(); busy.Clear(); } foreach (var b in done.Values) b?.Dispose(); done.Clear(); } }
+    /// <summary>After a change in Settings: only starts again if icons really look different now.</summary>
+    public static bool Restyle() { var l = $"{Config.I.IconStyle}|{Config.I.IconShape}|{Config.I.IconColour}"; if (l == look) return false; bool first = look == null; look = l; Reset(); return !first; }
 
     /// <summary>Returns the styled icon, or null while it is still loading. Call with Gpu.Lock held.</summary>
-    public static ID2D1Bitmap1 Get(string path, string style = null)
+    public static ID2D1Bitmap1 Get(string path, string style = null, int px = Size)
     {
         if (string.IsNullOrEmpty(path)) return null;
-        style ??= Config.I.IconStyle; var k = path + "|" + style + "|" + Config.I.IconShape + (style == "Tinted" ? Config.I.IconColour : 0);
+        style ??= Config.I.IconStyle; var k = path + "|" + style + "|" + Config.I.IconShape + (style == "Tinted" ? Config.I.IconColour : 0) + "|" + px;
         if (done.TryGetValue(k, out var b)) return b;
-        if (!busy.Add(k)) return null;
-        var c = Config.I.IconColour; var shape = Config.I.IconShape;
-        work.Add(() =>
-        {
-            var r = raw.GetOrAdd(path, p => Load(p)); var px = r == null ? null : Bake(r, style, c, shape);
-            lock (Gpu.Lock) { done[k] = px == null ? null : Upload(px, Size, Size); }
-            Ui.Post(() => { foreach (var s in Surface.All) s.Dirty = true; });
-        });
-        return null;
+        Ask(path, style, px, now, true); return null;
     }
+    /// <summary>Gets an icon ready before it is needed: "next" for one that is about to scroll into view. Call with Gpu.Lock held.</summary>
+    public static void Prepare(string path, int px, bool next) { if (!string.IsNullOrEmpty(path)) Ask(path, Config.I.IconStyle, px, next ? soon : later, false); }
     public static unsafe ID2D1Bitmap1 Upload(byte[] px, int w, int h)
     {
         fixed (byte* p = px) return Gpu.Dc.CreateBitmap(new Vortice.Mathematics.SizeI(w, h), (IntPtr)p, (uint)(w * 4), new BitmapProperties1(new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied)));
     }
 
+    /// <summary>For testing: draws the icon of every path in a list, without needing the dock.</summary>
+    public static void Sheet(string list, string folder, string style, string shape)
+    {
+        int n = 0; foreach (var p in File.ReadAllLines(list)) { int i = n++; byte[] r = null, b = null; try { r = Load(p); b = r == null ? null : Bake(r, style, Config.I.IconColour, shape); } catch { } if (b == null) continue; Save(b, Size, "", true); if (!File.Exists(Path.Combine(folder, "..", "raw", $"{i:000}.png"))) Save(r, 256, "../raw/", false);
+            void Save(byte[] px, int s, string sub, bool pre) { var e = new System.Windows.Media.Imaging.PngBitmapEncoder(); e.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(s, s, 96, 96, pre ? System.Windows.Media.PixelFormats.Pbgra32 : System.Windows.Media.PixelFormats.Bgra32, null, px, s * 4))); using var f = File.Create(Path.Combine(folder, sub + $"{i:000}.png")); e.Save(f); } }
+    }
     static byte[] Load(string path)
     {
         if (path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
@@ -332,14 +372,21 @@ public static class Icons
     static float Lum(float r, float g, float b) => r * .299f + g * .587f + b * .114f;
     static float Smooth(float a, float b, float x) { x = Math.Clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }
 
-    static byte[] Bake(byte[] src, string style, int colour, string shape)
+    static byte[] Bake(byte[] src, string style, int colour, string shape, int O = Size)
     {
-        const int N0 = 256; int O = Size;
+        const int N0 = 256;
         int x0 = N0, y0 = N0, x1 = -1, y1 = -1; double cover = 0;
         for (int y = 0; y < N0; y++) for (int x = 0; x < N0; x++) { int a = src[(y * N0 + x) * 4 + 3]; if (a > 20) { x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); } cover += a / 255.0; }
         if (x1 < x0) return null;
+        // Windows puts very small icons in the middle of a thin empty frame: use just the icon
+        if (x1 - x0 > 200 && y1 - y0 > 200)
+        {
+            bool empty = true; int fx0 = x0 + 6, fy0 = y0 + 6, fx1 = x1 - 6, fy1 = y1 - 6, wide = (x1 - x0) / 5; for (int y = fy0; y <= fy1 && empty; y += 2) for (int x = fx0; x <= fx1; x += 2) if ((x < fx0 + wide || x > fx1 - wide || y < fy0 + wide || y > fy1 - wide) && src[(y * N0 + x) * 4 + 3] > 20) { empty = false; break; }
+            if (empty) { int a0 = N0, b0 = N0, a1 = -1, b1 = -1; double c2 = 0; for (int y = fy0; y <= fy1; y++) for (int x = fx0; x <= fx1; x++) { int a = src[(y * N0 + x) * 4 + 3]; if (a > 20) { a0 = Math.Min(a0, x); a1 = Math.Max(a1, x); b0 = Math.Min(b0, y); b1 = Math.Max(b1, y); } c2 += a / 255.0; } if (a1 - a0 > 8 && b1 - b0 > 8) { (x0, x1, y0, y1, cover) = (a0, a1, b0, b1, c2); } }
+        }
         float bw = x1 - x0 + 1, bh = y1 - y0 + 1; float side = Math.Max(bw, bh), cx = (x0 + x1 + 1) / 2f, cy = (y0 + y1 + 1) / 2f;
         double solid = cover / (bw * bh); bool disc = solid is > .74 and < .83 && bw / bh is > .95f and < 1.05f; // round badge, like Discord's
+        if (disc) { int bad = 0, all = 0; for (int y = y0; y <= y1; y += 2) for (int x = x0; x <= x1; x += 2) { float d = MathF.Sqrt((x + .5f - cx) * (x + .5f - cx) + (y + .5f - cy) * (y + .5f - cy)) / (side / 2); all++; bool there = src[(y * N0 + x) * 4 + 3] > 128; if (there ? d > 1.05f : d < .93f) bad++; } disc = bad < all * .02f; } // and not a hexagon or a cube
         bool plate = (solid > .865 || disc) && bw / bh is > .85f and < 1.18f;
 
         (float r, float g, float b, float a) At(float fx, float fy)
@@ -382,8 +429,27 @@ public static class Icons
             return MathF.Sqrt((c.r - r) * (c.r - r) + (c.g - g) * (c.g - g) + (c.b - b) * (c.b - b));
         }
 
+        // a proper rounded square, rather than something like a folder or a shield
+        bool block = plate && !disc; if (block) { int bad = 0, all = 0; for (float q = -.6f; q <= .6f; q += .05f) for (int e = 0; e < 4; e++) { float o1 = q * side / 2, inn = side * .02f; var c = e switch { 0 => At(cx + o1, y0 + inn), 1 => At(cx + o1, y1 + 1 - inn), 2 => At(x0 + inn, cy + o1), _ => At(x1 + 1 - inn, cy + o1) }; all++; if (c.a < .8f) bad++; } block = bad <= all * .02f; }
+        // an icon with its own background is carried on into the corners of the tile, so no dark edges show
+        (float r, float g, float b, float a) Filled(float fx, float fy)
+        {
+            var c = At(fx, fy); float dx = fx - cx, dy = fy - cy, d = MathF.Sqrt(dx * dx + dy * dy); if (d < side * .3f) return c;
+            if (disc) { float lim = side * .455f; if (d <= lim) return c; float k = lim / d; return At(cx + dx * k, cy + dy * k); }
+            if (!block || c.a > .985f) return c; float cornerness = Math.Min(Math.Abs(dx), Math.Abs(dy)) / (side / 2); if (cornerness < .62f) return c;
+            for (float back = 2; back < side * .16f; back += 2) { float k = (d - back) / d; var e = At(cx + dx * k, cy + dy * k); if (e.a > .985f) { k = (d - back - 2) / d; e = At(cx + dx * k, cy + dy * k); if (e.a < .9f) return c; float a = c.a; return (c.r * a + e.r * (1 - a), c.g * a + e.g * (1 - a), c.b * a + e.b * (1 - a), 1); } }
+            return c;
+        }
+        // a logo without a background is made as large as it can be without touching the edge of the tile
+        float Fit()
+        {
+            const float most = .90f, least = .66f; bool round = shape == "Circles"; float s = most;
+            for (int y = y0; y <= y1; y += 2) for (int x = x0; x <= x1; x += 2) if (src[(y * N0 + x) * 4 + 3] > 90) while (s > least) { float k = O * s / side; if (Mask(O / 2f + (x + .5f - cx) * k, O / 2f + (y + .5f - cy) * k, O, round, O * .055f) > .5f) break; s -= .01f; }
+            return s;
+        }
+
         float tr = ((colour >> 16) & 255) / 255f, tg = ((colour >> 8) & 255) / 255f, tb = (colour & 255) / 255f;
-        if (disc && !mono) plate = false; bool full = plate && !(mono && !picture); float share = bare ? .98f : full ? 1f : disc ? 1.12f : plate ? .98f : .70f; float step = side / (O * share);
+        if (disc && !mono) plate = false; bool full = plate && !(mono && !picture); float share = bare ? .98f : full ? 1f : disc ? 1.02f : plate ? .98f : Fit(); bool carry = !mono && !bare && (full || disc); float step = side / (O * share);
         var f = new float[O * O * 4];
         Parallel.For(0, O, y =>
         {
@@ -392,7 +458,7 @@ public static class Icons
                 float R = 0, G = 0, B = 0, Al = 0;
                 for (int k = 0; k < 4; k++)
                 {
-                    float sx = cx + (x + .25f + (k & 1) * .5f - O / 2f) * step, sy = cy + (y + .25f + (k >> 1) * .5f - O / 2f) * step; var c = At(sx, sy); if (c.a <= 0) continue;
+                    float sx = cx + (x + .25f + (k & 1) * .5f - O / 2f) * step, sy = cy + (y + .25f + (k >> 1) * .5f - O / 2f) * step; var c = carry ? Filled(sx, sy) : At(sx, sy); if (c.a <= 0) continue;
                     float a = c.a, v;
                     if (mono)
                     {

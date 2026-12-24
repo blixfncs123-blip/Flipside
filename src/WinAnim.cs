@@ -81,7 +81,7 @@ public sealed class WinAnim : Surface
         RECT r; bool z; AppItem it; if (h == cur) (r, z, it) = (curR, curZ, curI); else if (h == prev && Environment.TickCount64 - switched < 250) (r, z, it) = (prevR, prevZ, prevI); else return;
         if (me.playing && me.coming && me.target == h) me.End(); if (r.W < 200 || r.H < 120 || !r.Hits(Gpu.Mon) || !OnMain(r)) return;
         Pic p; if (cloak.h == h && cloak.p != null && Environment.TickCount64 - cloak.at < 2500) { p = cloak.p; cloak = default; } else p = Shot(r, time, 45); if (p == null) return;
-        if (genie) { lock (Gpu.Lock) { if (kept.Remove(h, out var o)) o.Free(); if (kept.Count >= 6) { var k = kept.Keys.First(); kept[k].Free(); kept.Remove(k); } } kept[h] = p; }
+        if (genie) { lock (Gpu.Lock) { if (kept.Remove(h, out var o)) o.Free(); if (kept.Count >= 4) { var k = kept.Keys.First(); kept[k].Free(); kept.Remove(k); } } kept[h] = p; }
         me.Play(h, it, Clip(r), p, null, genie, false, z, genie ? .46f : .26f, genie);
     }
     static void Arrive(IntPtr h, uint time, bool genie)
@@ -99,7 +99,7 @@ public sealed class WinAnim : Surface
     static Pic Shot(RECT r, uint time, int back)
     {
         r = Clip(r); if (r.W < 8 || r.H < 8) return null;
-        lock (Gpu.Lock) { var src = Gpu.Recent((int)time, back); if (src == null) return null; var p = New(r.W, r.H); int x = r.L - Gpu.Mon.L, y = r.T - Gpu.Mon.T; Gpu.Ctx.CopySubresourceRegion(p.T, 0, 0, 0, 0, src, 0, new Vortice.Mathematics.Box(x, y, 0, x + r.W, y + r.H, 1)); Gpu.Ctx.GenerateMips(p.V); return p; }
+        lock (Gpu.Lock) { var src = Display.Recent((int)time, back); if (src == null) return null; var p = New(r.W, r.H); int x = r.L - Gpu.Mon.L, y = r.T - Gpu.Mon.T; Gpu.Ctx.CopySubresourceRegion(p.T, 0, 0, 0, 0, src, 0, new Vortice.Mathematics.Box(x, y, 0, x + r.W, y + r.H, 1)); Gpu.Ctx.GenerateMips(p.V); return p; }
     }
     static Pic New(int w, int h) { var p = new Pic { W = w, H = h, T = Gpu.Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, ResourceUsage.Default, CpuAccessFlags.None, 1, 0, ResourceOptionFlags.GenerateMips)) }; p.V = Gpu.Dev.CreateShaderResourceView(p.T); return p; }
 
