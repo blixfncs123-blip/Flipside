@@ -143,7 +143,7 @@ public static class Gpu
 
     static void CaptureLoop()
     {
-        IDXGIOutputDuplication dup = null; var rects = new RawRect[256]; var moves = new OutduplMoveRect[64]; bool first = true;
+        IDXGIOutputDuplication dup = null; long busyAt = 0; var rects = new RawRect[256]; var moves = new OutduplMoveRect[64]; bool first = true;
         while (true)
         {
             try
@@ -151,16 +151,17 @@ public static class Gpu
                 if (Paused && !OneShot) { Thread.Sleep(30); continue; }
                 if (dup == null)
                 {
-                    using var o5 = output.QueryInterface<IDXGIOutput5>();
-                    dup = o5.DuplicateOutput1(Dev, new[] { Format.B8G8R8A8_UNorm });
+                    lock (Lock) { using var o5 = output.QueryInterface<IDXGIOutput5>(); dup = o5.DuplicateOutput1(Dev, new[] { Format.B8G8R8A8_UNorm }); }
                     first = true;
                 }
-                var r = dup.AcquireNextFrame(400, out var info, out var res);
-                if (r == Vortice.DXGI.ResultCode.WaitTimeout) continue;
+                // Never wait for a new picture inside Windows' own call: it holds on to the graphics card's lock while it waits, and with
+                // the drawing thread holding ours the two can wait for each other for ever. So look, and if there's nothing, sleep a little.
+                SharpGen.Runtime.Result r; OutduplFrameInfo info; IDXGIResource res; lock (Lock) r = dup.AcquireNextFrame(0, out info, out res);
+                if (r == Vortice.DXGI.ResultCode.WaitTimeout) { Thread.Sleep(Environment.TickCount64 - busyAt < 400 ? 5 : 12); continue; }
                 r.CheckError();
-                long t0 = Environment.TickCount64;
+                long t0 = busyAt = Environment.TickCount64;
                 bool useful = first || OneShot;
-                if (!useful && info.LastPresentTime != 0)
+                if (!useful && info.LastPresentTime != 0) lock (Lock)
                 {
                     useful = info.TotalMetadataBufferSize == 0;
                     if (dup.GetFrameDirtyRects((uint)(rects.Length * 16), rects, out uint need).Success)
@@ -168,12 +169,12 @@ public static class Gpu
                     else useful = true;
                     if (!useful && dup.GetFrameMoveRects((uint)(moves.Length * 24), moves, out uint mneed).Success && mneed > 0) useful = true;
                 }
-                if (WinAnim.Want && info.LastPresentTime != 0) { using var all = res.QueryInterface<ID3D11Texture2D>(); lock (Lock) Remember(all, t0); }
+                if (WinAnim.Want && info.LastPresentTime != 0) lock (Lock) { using var all = res.QueryInterface<ID3D11Texture2D>(); Remember(all, t0); }
                 if (useful)
                 {
-                    using var tex = res.QueryInterface<ID3D11Texture2D>();
                     lock (Lock)
                     {
+                        using var tex = res.QueryInterface<ID3D11Texture2D>();
                         Ctx.CopySubresourceRegion(Desk, 0, 0, 0, 0, tex, 0);
                         Ctx.GenerateMips(DeskSrv);
                         if (t0 - lastLum > 400 || first || OneShot) { lastLum = t0; ReadLum(); }
@@ -183,7 +184,7 @@ public static class Gpu
                     N.SetEvent(Wake);
                 }
                 else Skipped++;
-                res.Dispose(); dup.ReleaseFrame();
+                lock (Lock) { res.Dispose(); dup.ReleaseFrame(); }
                 if (!useful) Thread.Sleep(33); // the next frame still brings everything that changed meanwhile, so nothing is missed
                 if (useful) { int left = 1000 / Math.Max(5, Fps) - (int)(Environment.TickCount64 - t0); if (left > 0) Thread.Sleep(left); }
             }
@@ -191,7 +192,7 @@ public static class Gpu
             {
                 // Lost on resolution changes, the lock screen and admin prompts. Just open it again.
                 if (dup != null) Log.Write("backdrop restart: " + e.Message);
-                try { dup?.Dispose(); } catch { }
+                try { lock (Lock) dup?.Dispose(); } catch { }
                 dup = null; Thread.Sleep(600);
             }
         }

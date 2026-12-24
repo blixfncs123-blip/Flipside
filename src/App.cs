@@ -120,7 +120,7 @@ public static class App
     static int Tell(IntPtr to, string s)
     {
         var p = Marshal.StringToHGlobalUni(s); var c = new COPYDATASTRUCT { dwData = 77, cbData = s.Length * 2, lpData = p }; var q = Marshal.AllocHGlobal(Marshal.SizeOf<COPYDATASTRUCT>()); Marshal.StructureToPtr(c, q, false);
-        N.GetWindowThreadProcessId(to, out uint pid); N.AllowSetForegroundWindow((int)pid); N.SendMessageTimeout(to, 0x4A, 0, q, 2, 3000, out var r); return r == 1 ? 0 : 1;
+        N.GetWindowThreadProcessId(to, out uint pid); N.AllowSetForegroundWindow((int)pid); for (int i = 0; i < 4; i++) { if (N.SendMessageTimeout(to, 0x4A, 0, q, 2, 3000, out var r) != 0 && r == 1) return 0; Log.Write("the running copy didn't answer: " + s.Split(' ')[0]); Thread.Sleep(250); } return 1;
     }
     /// <summary>Lets the exe drive the running copy, e.g. "Flipside.exe search disc" or "Flipside.exe shot C:\x.png".</summary>
     static void Command(string s)

@@ -191,7 +191,7 @@ public static class Apps
 
     public static bool IsFullscreen(IntPtr h)
     {
-        if (h == 0 || !N.IsWindowVisible(h) || N.IsIconic(h)) return false;
+        if (h == 0 || !N.IsWindowVisible(h) || N.IsIconic(h)) return false; N.GetWindowThreadProcessId(h, out uint pid); if (pid == Environment.ProcessId) return false; // our own windows are never a game
         var c = N.Class(h); if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "FlipsideSurface" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "MultitaskingViewFrame" or "ForegroundStaging") return false;
         N.GetWindowRect(h, out var r); var m = Gpu.Mon; if (!(r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B)) return false;
         return !N.IsZoomed(h) || ((long)N.GetWindowLongPtr(h, -16) & 0xC00000) == 0;
