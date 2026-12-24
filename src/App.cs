@@ -1,0 +1,218 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+
+namespace Flipside;
+
+public static class App
+{
+    public static int UiThread; public static Dock Dock; public static Preview Preview; public static MenuBar Bar; public static Popup Popup; public static ControlCenter Control; public static Search Search;
+    public static long OpenedAt; static bool quit; static IntPtr host; static readonly N.WndProc proc = Proc; static bool wasDown, wasEsc;
+    public static bool HideFromCapture => true; public static bool Hold; // Hold: used by the test script to keep panels open
+    const string HostClass = "FlipsideHost";
+
+    [STAThread]
+    public static int Main(string[] a)
+    {
+        if (a.Length >= 3 && a[0] == "--guard") return Guard(int.Parse(a[1]), uint.Parse(a[2]), a.Length > 3 ? int.Parse(a[3]) : -1);
+        if (a.Length >= 2 && a[0] == "--film") return Film.Run(a);
+        if (a.Length >= 2 && a[0] == "--stills") { Gpu.Init(); foreach (var o in Live.Own) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(Live.Still(o.id, 1920, 1080))); using var f = File.Create(Path.Combine(a[1], o.id + ".png")); e.Save(f); } return 0; }
+        var running = N.FindWindow(HostClass, null);
+        if (running != 0) return Tell(running, a.Length > 0 ? string.Join(" ", a) : "settings");
+        if (a.Length > 0 && a[0] == "quit") return 0;
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { Log.Write("crash: " + e.ExceptionObject); };
+        TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write("task: " + e.Exception.Message); e.SetObserved(); };
+        try { Start(); } catch (Exception e) { Log.Write("start failed: " + e); Cleanup(); System.Windows.MessageBox.Show("Flipside couldn't start.\n\n" + e.Message, "Flipside"); return 1; }
+        try { Loop(); } finally { Cleanup(); }
+        return 0;
+    }
+
+    static void Start()
+    {
+        Log.Write("---- start"); UiThread = Environment.CurrentManagedThreadId; N.timeBeginPeriod(1); SynchronizationContext.SetSynchronizationContext(null);
+        Gpu.Wake = N.CreateEvent(0, false, false, null); Gpu.Init(); Gpu.Scale = ScaleOf(); Theme.Update();
+        var wc = new WNDCLASSEX { cbSize = Marshal.SizeOf<WNDCLASSEX>(), lpfnWndProc = Marshal.GetFunctionPointerForDelegate(proc), hInstance = N.GetModuleHandle(null), lpszClassName = HostClass }; N.RegisterClassEx(ref wc);
+        host = N.CreateWindowEx(0x80, HostClass, "Flipside", 0x80000000, 0, 0, 0, 0, 0, 0, N.GetModuleHandle(null), 0);
+
+        // a second copy waits quietly and gives the taskbar back if this one ever dies
+        var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = Taskbar.Real }; uint state = (uint)N.SHAppBarMessage(4, ref d);
+        Process.Start(new ProcessStartInfo(Environment.ProcessPath, $"--guard {Environment.ProcessId} {state} {WinAnim.Native()}") { UseShellExecute = false, CreateNoWindow = true });
+
+        Popup = new Popup(); Preview = new Preview(); Control = new ControlCenter(); Dock = new Dock(); Bar = new MenuBar(); Search = new Search();
+        Gpu.Cares = r => { foreach (var s in Surface.All) if (s.OnScreen && s.UsesBackdrop && r.Hits(s == Dock ? new RECT(Dock.Bounds.L - Gpu.Mon.L - 20, Dock.Bounds.T - Gpu.Mon.T - 20, Dock.Bounds.R - Gpu.Mon.L + 20, Gpu.Mon.H) : new RECT(s.X - Gpu.Mon.L, s.Y - Gpu.Mon.T, s.X - Gpu.Mon.L + s.W, s.Y - Gpu.Mon.T + s.H))) return true; return false; };
+        Gpu.StartCapture(); Sound.Start(); Brightness.Start(); Media.Start(); Radios.Start(); Apps.Start(); Tray.Start();
+        WinKey.Start(); WinButtons.Start(); WinAnim.Begin(); SetHotkey(); Live.Apply(); Ui.Every(700, Taskbar.Update); Ui.Every(250, Arrange); Ui.After(120, () => { Refresh(); Log.Write("ready"); });
+        if (Config.I.ShowInScreenshots) Ui.After(900, () => ScreenshotMode(true));
+    }
+    static int loops;
+    static float ScaleOf() { [DllImport("shcore")] static extern int GetDpiForMonitor(IntPtr m, int t, out uint x, out uint y); return GetDpiForMonitor(N.MonitorFromPoint(new POINT { X = 5, Y = 5 }, 1), 0, out uint d, out _) == 0 ? d / 96f : 1; }
+
+    static void Loop()
+    {
+        long last = Stopwatch.GetTimestamp(); bool cont = false; var ev = new[] { Gpu.Wake };
+        while (!quit)
+        {
+            while (N.PeekMessage(out var m, 0, 0, 0, 1)) { if (m.message == 0x12) return; N.TranslateMessage(ref m); N.DispatchMessage(ref m); }
+            loops++; int wait = Ui.Run(); if (quit) break; WatchClicks();
+            long now = Stopwatch.GetTimestamp(); float dt = cont ? Math.Clamp((now - last) / (float)Stopwatch.Frequency, .001f, .04f) : 1 / 60f; last = now;
+            bool drew = false, anim = false; int seq = Gpu.Seq;
+            for (int i = 0; i < Surface.All.Count; i++) { var s = Surface.All[i]; if (s.OnScreen && (s.Dirty || s.Animating || s.UsesBackdrop && s.SeenSeq != seq)) { s.Render(dt); drew = true; s.FinishClose(); anim |= s.OnScreen && s.Animating; } }
+            cont = anim;
+            if (drew) N.DwmFlush(); else N.MsgWaitForMultipleObjectsEx(1, ev, (uint)(Popup.Visible || Control.Visible ? Math.Min(wait, 15) : wait), 0x1CFF, 4);
+        }
+    }
+
+    public static void RedrawAll() { foreach (var s in Surface.All) s.Dirty = true; }
+
+    /// <summary>Applies every setting.</summary>
+    public static void Refresh() { Theme.Update(); Icons.Reset(); SetHotkey(); Arrange(); Taskbar.Update(); if (Config.I.TrayIcons) Tray.Start(); WinButtons.Start(); ScreenshotMode(Config.I.ShowInScreenshots); Apps.Refresh(); RedrawAll(); }
+
+    static long nextWall;
+    static void Arrange()
+    {
+        if (Config.I.Appearance == "Auto") { bool l = Theme.Light; Theme.Update(); if (l != Theme.Light) RedrawAll(); }
+        bool full = Apps.Fullscreen = Apps.IsFullscreen(N.GetForegroundWindow()) && N.MonitorFromWindow(N.GetForegroundWindow(), 2) == N.MonitorFromPoint(new POINT { X = Gpu.Mon.L + 5, Y = Gpu.Mon.T + 5 }, 2);
+        Bar.Reserve(Config.I.MenuBar); // stays reserved in full-screen games so your windows don't jump around
+        if (full) { Bar.Hide(); Dock.Hide(); Preview.Hide(); ClosePopovers(); } else { if (Config.I.MenuBar) Bar.Show(); else Bar.Hide(); Dock.Show(); }
+        Gpu.Fps = Control.Visible || Popup.Visible || Search.Visible || Dock.Inside ? 30 : 20;
+        if (!full && Gpu.Frames > 0 && Environment.TickCount64 > nextWall && !Apps.Covered(new RECT(Gpu.Mon.L + 40, Gpu.Mon.T + 40, Gpu.Mon.R - 40, Gpu.Mon.B - 40))) { nextWall = Environment.TickCount64 + 120_000; Gpu.KeepWallpaper(); }
+        if (!shotMode) Gpu.Paused = full && !Search.Visible;
+    }
+
+    // ---------- menus close when you click elsewhere ----------
+
+    public static void ClosePopovers() { Popup.Hide(); Control.Hide(); }
+    static void WatchClicks()
+    {
+        bool down = ((N.GetAsyncKeyState(1) | N.GetAsyncKeyState(2)) & 0x8000) != 0, escDown = (N.GetAsyncKeyState(0x1B) & 0x8000) != 0, esc = escDown && !wasEsc; wasEsc = escDown;
+        if ((down && !wasDown || esc) && !Hold && (Popup.Visible || Control.Visible) && Environment.TickCount64 - OpenedAt > 120)
+        {
+            N.GetCursorPos(out var p); if (esc || !Popup.Contains(p.X, p.Y) && !Control.Contains(p.X, p.Y) && !Bar.Contains(p.X, p.Y)) ClosePopovers();
+        }
+        wasDown = down;
+    }
+
+    // ---------- keyboard shortcut ----------
+
+    static string bound; public static bool KeyOk = true;
+    static void SetHotkey()
+    {
+        if (bound == Config.I.SearchKey) return; N.UnregisterHotKey(host, 1); bound = Config.I.SearchKey; uint mod = 0x4000, vk = 0;
+        foreach (var p in bound.Split('+')) switch (p) { case "Alt": mod |= 1; break; case "Ctrl": mod |= 2; break; case "Shift": mod |= 4; break; case "Win": mod |= 8; break; case "Space": vk = 0x20; break; default: vk = p.Length > 0 ? p[0] : 0u; break; }
+        KeyOk = bound == "Off" || N.RegisterHotKey(host, 1, mod, vk); if (!KeyOk) Log.Write("shortcut " + bound + " is used by another program");
+    }
+
+    static IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l)
+    {
+        try
+        {
+            if (m == 0x312) { Search.Toggle(); return 0; }
+            if (m == 0x4A) { var c = Marshal.PtrToStructure<COPYDATASTRUCT>(l); if (c.dwData == 77) { var s = Marshal.PtrToStringUni(c.lpData, c.cbData / 2); Ui.Post(() => Command(s)); return 1; } }
+            if (m == 0x7E) Ui.After(1500, RestartSelf);          // resolution changed: start again at the new size
+            if (m is 0x16 or 0x11) { if (m == 0x16) Cleanup(); return 1; }
+        }
+        catch (Exception e) { Log.Write("host: " + e); }
+        return N.DefWindowProc(h, m, w, l);
+    }
+    static int Tell(IntPtr to, string s)
+    {
+        var p = Marshal.StringToHGlobalUni(s); var c = new COPYDATASTRUCT { dwData = 77, cbData = s.Length * 2, lpData = p }; var q = Marshal.AllocHGlobal(Marshal.SizeOf<COPYDATASTRUCT>()); Marshal.StructureToPtr(c, q, false);
+        N.GetWindowThreadProcessId(to, out uint pid); N.AllowSetForegroundWindow((int)pid); N.SendMessageTimeout(to, 0x4A, 0, q, 2, 3000, out var r); return r == 1 ? 0 : 1;
+    }
+    /// <summary>Lets the exe drive the running copy, e.g. "Flipside.exe search disc" or "Flipside.exe shot C:\x.png".</summary>
+    static void Command(string s)
+    {
+        var i = s.IndexOf(' '); string cmd = i < 0 ? s : s[..i], arg = i < 0 ? "" : s[(i + 1)..];
+        switch (cmd)
+        {
+            case "settings": OpenSettings(arg.Length > 0 ? arg : "Appearance"); break;
+            case "search": if (arg.Length > 0) Search.Demo(arg); else Search.Toggle(); break;
+            case "apps": Search.Toggle("Apps"); break;
+            case "live": Log.Write("live " + arg + " " + Live.Stats()); break;
+            case "wallpaper": Live.Choose(arg == "none" ? "" : arg); break;
+            case "control": Control.Open(arg.Length > 0 ? arg : "main", "cc", Gpu.Mon.R - 160); break;
+            case "close": ClosePopovers(); Search.Hide(); Preview.Hide(); break;
+            case "preview": var it = Apps.Items.Find(x => x.Wins.Count > 0 && x.Name.Contains(arg, StringComparison.OrdinalIgnoreCase)); if (it != null) { Preview.Open(it, Gpu.Mon.L + Gpu.Mon.W / 2); } break;
+            case "stats": Surface.Times.Clear(); Gpu.CopyMs = 0; loops = 0; var before = (Gpu.Frames, Gpu.Skipped, Process.GetCurrentProcess().TotalProcessorTime); Ui.After(3000, () => { var t = Process.GetCurrentProcess(); Log.Write($"stats 3s: frames {Gpu.Frames - before.Frames}, skipped {Gpu.Skipped - before.Skipped}, cpu {(t.TotalProcessorTime - before.TotalProcessorTime).TotalMilliseconds / 30:0.0}% of one core, memory {t.WorkingSet64 >> 20} MB, loops {loops}, copy {Gpu.CopyMs:0} ms, " + string.Join(", ", Surface.Times.Select(k => $"{k.Key} x{k.Value.n} {k.Value.t:0} ms"))); }); break;
+            case "winshow": WinAnim.Reveal(arg == "on"); break; case "shots": ScreenshotMode(arg == "on"); break; case "ping": Log.Write("ping"); break; case "closesettings": SettingsWindow.Shut(); break;
+            case "timeclose": Log.Write("closing " + string.Join(", ", Surface.All.Where(x => x.Closing).Select(x => x.GetType().Name))); break;
+            case "list": Log.Write($"media '{Media.Title}' playing {Media.Playing}"); foreach (var x in Apps.Items) Log.Write($"item {x.Name} | pinned {x.Pinned} | windows {x.Wins.Count} | {x.Aumid} | {x.Exe}"); foreach (var t in Tray.Icons_) Log.Write($"tray {t.Tip} hidden {t.Hidden} v{t.Version} bmp {t.Bmp != null}"); break;
+            case "shot": Shot(arg); break;
+            case "mouse" or "click" or "right": var z = arg.Split(' '); Surface on = z[0] switch { "dock" => Dock, "bar" => Bar, "control" => Control, "menu" => Popup, "search" => Search, _ => Preview }; on.Poke(float.Parse(z[1]), z[2][0] == 'b' ? on.H / on.S - float.Parse(z[2][1..]) : float.Parse(z[2]), cmd == "click" ? 1 : cmd == "right" ? 2 : 0); break;
+            case "drag": var q = arg.Split(' '); Dock.PokeDrag(float.Parse(q[0]), float.Parse(q[1]), Dock.H / Dock.S - 45); break;
+            case "look": foreach (var o in arg.Split(' ')) { if (o is "Light" or "Dark" or "Auto") Config.I.Appearance = o; else Config.I.IconStyle = o.Replace("Plain", "Default").Replace("Black", "Dark"); } Theme.Update(); RedrawAll(); break;
+            case "seq": Seq(arg.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), 0); break;
+            case "quit": Quit(); break;
+        }
+    }
+
+    /// <summary>Runs several commands from one call, e.g. "seq control main;wait 600;shot C:\\a.png;close".</summary>
+    static void Seq(string[] c, int i)
+    {
+        Hold = i < c.Length; if (!Hold) return; int ms = 30; if (c[i].StartsWith("wait ")) ms = int.Parse(c[i][5..]); else Command(c[i]); Ui.After(ms, () => Seq(c, i + 1));
+    }
+
+    // ---------- pictures ----------
+
+    /// <summary>Saves what the main screen looks like with Flipside's glass on top.</summary>
+    public static void Shot(string path)
+    {
+        int w = Gpu.Mon.W, h = Gpu.Mon.H; byte[] d; lock (Gpu.Lock) d = Gpu.ReadBack(Gpu.Desk, w, h);
+        foreach (var s in Surface.All)
+        {
+            if (!s.OnScreen) continue; (byte[] px, int w, int h) q; lock (Gpu.Lock) q = s.Snapshot(); int ox = s.X - Gpu.Mon.L, oy = s.Y - Gpu.Mon.T;
+            for (int y = 0; y < q.h; y++) { int dy = y + oy; if (dy < 0 || dy >= h) continue; for (int x = 0; x < q.w; x++) { int dx = x + ox; if (dx < 0 || dx >= w) continue; int k = (y * q.w + x) * 4, o = (dy * w + dx) * 4; int ia = 255 - q.px[k + 3]; for (int c = 0; c < 3; c++) d[o + c] = (byte)Math.Min(255, q.px[k + c] + d[o + c] * ia / 255); } }
+        }
+        for (int i = 3; i < d.Length; i += 4) d[i] = 255; var bmp = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, d, w * 4); bmp.Freeze();
+        Task.Run(() => { try { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(bmp)); using var f = File.Create(path); e.Save(f); } catch (Exception x) { Log.Write("shot: " + x.Message); } });
+    }
+
+    static bool shotMode; static IntPtr shotFor; static bool shotTimer;
+    /// <summary>
+    /// Normally the glass is invisible to screenshots, because it has to look at the screen behind itself.
+    /// In this mode it holds a still picture instead, refreshed when you switch windows, so recordings can see it.
+    /// </summary>
+    static void ScreenshotMode(bool on)
+    {
+        if (on == shotMode) return; shotMode = on;
+        if (on) { Grab(); if (!shotTimer) { shotTimer = true; Ui.Every(700, () => { if (shotMode && shotFor != N.GetForegroundWindow()) Grab(); }); } }
+        else { foreach (var s in Surface.All) s.ApplyAffinity(true); Gpu.Paused = false; }
+    }
+    static void Grab()
+    {
+        shotFor = N.GetForegroundWindow(); foreach (var s in Surface.All) s.ApplyAffinity(true);
+        Ui.After(60, () => { if (!shotMode) return; Gpu.OneShot = true; Gpu.Paused = false; Ui.After(180, () => { if (!shotMode) return; Gpu.Paused = true; foreach (var s in Surface.All) s.ApplyAffinity(false); RedrawAll(); }); });
+    }
+
+    // ---------- settings, start-up, leaving ----------
+
+    public static void OpenSettings(string page) => SettingsWindow.Open(page);
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    public static bool AtLogin
+    {
+        get { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("Flipside") != null; }
+        set { using var k = Registry.CurrentUser.CreateSubKey(RunKey); if (value) k.SetValue("Flipside", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("Flipside", false); }
+    }
+    public static void Quit() { quit = true; N.SetEvent(Gpu.Wake); }
+    static void RestartSelf() { try { Cleanup(); N.DestroyWindow(host); Process.Start(new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true }); } catch (Exception e) { Log.Write("restart: " + e.Message); } quit = true; }
+    static bool cleaned;
+    static void Cleanup()
+    {
+        if (cleaned) return; cleaned = true;
+        try { WinAnim.Stop(); } catch { }
+        try { Live.Stop(); } catch { }
+        try { Bar?.Reserve(false); } catch { }
+        try { Tray.Stop(); } catch { }
+        try { foreach (var s in Surface.All) s.HideNow(); } catch { }
+        try { Taskbar.Restore(Taskbar.OldState); } catch { }
+        Log.Write("---- stopped");
+    }
+    static int Guard(int pid, uint state, int anim)
+    {
+        try { using var p = Process.GetProcessById(pid); p.WaitForExit(); } catch { }
+        Thread.Sleep(400); if (N.FindWindow(HostClass, null) == 0) { Taskbar.Restore(state); if (anim >= 0) WinAnim.SetNative(anim); Live.GiveBack(); } return 0;
+    }
+}

@@ -1,0 +1,7 @@
+bin/
+obj/
+app/
+dist/
+*.user
+config.json
+flipside.log

@@ -1,0 +1,440 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+using Vortice.Direct2D1;
+using Vortice.DXGI;
+
+namespace Flipside;
+
+public enum Kind { App, Files, Launcher, Trash }
+
+public class AppItem
+{
+    public Kind Kind; public string Key, Name, Exe, Aumid, Launch; public bool Pinned;
+    public List<IntPtr> Wins = new(); public bool Gone;
+    public Spring Appear = new(0, 260, 26), Shift = new(0, 420, 34); public float BounceT = -1;
+    public string IconKey => Aumid != null && Apps.Known.TryGetValue(Aumid, out var nm) ? Apps.Resolve(Aumid, nm).icon : Exe != null && File.Exists(Exe) ? Exe : Launch;
+}
+
+/// <summary>Keeps the list of open windows, grouped by app.</summary>
+public static class Apps
+{
+    public static readonly List<AppItem> Items = new();
+    public static readonly ConcurrentDictionary<string, string> Known = new(StringComparer.OrdinalIgnoreCase); // app id -> name
+    public static readonly AppItem Files = new() { Kind = Kind.Files, Key = "files", Name = "File Explorer", Pinned = true };
+    public static readonly AppItem Launcher = new() { Kind = Kind.Launcher, Key = "launcher", Name = "Apps", Pinned = true };
+    public static readonly AppItem Trash = new() { Kind = Kind.Trash, Key = "trash", Name = "Recycle Bin", Pinned = true };
+    public static IntPtr Active; public static string ActiveName = "Desktop"; public static AppItem ActiveApp; public static bool TrashFull;
+    public static bool Fullscreen; public static event Action Changed;
+    static readonly Dictionary<IntPtr, (string exe, string aumid)> ident = new();
+    static readonly N.WinEventProc hook = OnEvent; static bool queued; static HashSet<IntPtr> seen = new(); static int lastSig;
+    static readonly int me = Environment.ProcessId;
+
+    public static void Start()
+    {
+        foreach (var i in new[] { Files, Launcher, Trash }) i.Appear.Snap(1);
+        Items.Add(Files); Items.Add(Launcher);
+        if (Config.I.Pins == null) { Config.I.Pins = SeedPins(); Config.Save(); }
+        foreach (var p in Config.I.Pins) { var it = new AppItem { Key = p.Aumid ?? p.Exe ?? p.Launch, Name = p.Name, Exe = p.Exe, Aumid = p.Aumid, Launch = p.Launch, Pinned = true }; it.Appear.Snap(1); Items.Add(it); }
+        N.SetWinEventHook(3, 3, 0, hook, 0, 0, 2);              // foreground
+        N.SetWinEventHook(0x16, 0x17, 0, hook, 0, 0, 2);        // minimise
+        N.SetWinEventHook(0x8000, 0x8003, 0, hook, 0, 0, 2);    // created, destroyed, shown, hidden
+        N.SetWinEventHook(0x800C, 0x800C, 0, hook, 0, 0, 2);    // title
+        N.SetWinEventHook(0x8017, 0x8018, 0, hook, 0, 0, 2);    // cloaked
+        Ui.Every(2500, Refresh); Ui.Every(4000, () => { var i = new SHQUERYRBINFO { cbSize = Marshal.SizeOf<SHQUERYRBINFO>() }; Task.Run(() => { if (N.SHQueryRecycleBin(null, ref i) == 0 && TrashFull != i.i64NumItems > 0) { TrashFull = i.i64NumItems > 0; Ui.Post(() => Changed?.Invoke()); } }); });
+        var t = new Thread(LoadKnown) { IsBackground = true, Name = "app list" }; t.SetApartmentState(ApartmentState.STA); t.Start();
+        Refresh();
+    }
+    static void OnEvent(IntPtr h, uint ev, IntPtr hwnd, int obj, int child, uint th, uint time)
+    {
+        if (obj != 0 || child != 0) return;
+        if (ev == 0x800C && hwnd != Active) return;
+        // Windows reports every tooltip and button here; only react to real app windows opening, closing or changing
+        bool mine = seen.Contains(hwnd); if (ev == 0x8001) ident.Remove(hwnd); if (ev == 0x8000 || ev != 3 && !mine && (ev is 0x8001 or 0x8003 or 0x8017 || !IsAppWindow(hwnd))) return;
+        if (queued) return; queued = true; Ui.After(ev == 3 ? 15 : 90, () => { queued = false; Refresh(); });
+    }
+
+    public static void LoadKnown()
+    {
+        try
+        {
+            FindLinks(); // first, so apps never show up with the wrong icon
+            dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+            dynamic items = sh.NameSpace("shell:AppsFolder").Items(); int n = items.Count;
+            for (int i = 0; i < n; i++) { dynamic it = items.Item(i); string path = it.Path, name = it.Name; if (!string.IsNullOrEmpty(path)) Known[path] = name; }
+            Ui.Post(() => { foreach (var i in Items) if (i.Aumid != null && Known.TryGetValue(i.Aumid, out var nm)) i.Name = nm; Icons.Reset(); Changed?.Invoke(); App.Search.AppsLoaded(); Log.Write("apps " + Known.Count); });
+        }
+        catch (Exception e) { Log.Write("app list: " + e.Message); }
+    }
+
+    // Start menu shortcuts by name: where to find the icon, and what to open. Steam games and older programs need these.
+    static readonly ConcurrentDictionary<string, (string icon, string open)> links = new(StringComparer.OrdinalIgnoreCase);
+    static void FindLinks()
+    {
+        foreach (var root in new[] { Environment.SpecialFolder.StartMenu, Environment.SpecialFolder.CommonStartMenu })
+            try
+            {
+                foreach (var f in Directory.EnumerateFiles(Environment.GetFolderPath(root), "*.*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+                {
+                    var n = Path.GetFileNameWithoutExtension(f); var e = Path.GetExtension(f).ToLowerInvariant();
+                    if (e == ".lnk") links.TryAdd(n, (Alive(f) ? f : null, f));
+                    else if (e == ".url")
+                    {
+                        var l = File.ReadLines(f).Take(40).ToList(); string V(string k) => l.FirstOrDefault(x => x.StartsWith(k, StringComparison.OrdinalIgnoreCase))?[k.Length..].Trim();
+                        var ic = V("IconFile="); var id = Regex.Match(V("URL=") ?? "", @"rungameid/(\d+)").Groups[1].Value; links.TryAdd(n, (File.Exists(ic) ? ic : SteamIcon(id), f));
+                    }
+                }
+            }
+            catch (Exception e) { Log.Write("start menu: " + e.Message); }
+    }
+    static bool Alive(string lnk) { var (exe, id) = ReadLink(lnk); return id != null || exe != null && (File.Exists(exe) || Directory.Exists(exe)); }
+    static readonly string steam = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string;
+    /// <summary>Steam keeps each game's small icon in its library cache under a long hashed name.</summary>
+    static string SteamIcon(string id)
+    {
+        var d = steam == null || id == "" ? null : Path.Combine(steam.Replace('/', '\\'), @"appcache\librarycache", id); if (d == null || !Directory.Exists(d)) return null;
+        return Directory.EnumerateFiles(d, "*.jpg").FirstOrDefault(p => Regex.IsMatch(Path.GetFileNameWithoutExtension(p), "^[0-9a-f]{40}$"));
+    }
+    /// <summary>Best icon and launch target for an installed app.</summary>
+    public static (string icon, string open) Resolve(string id, string name) => !id.Contains('!') && links.TryGetValue(name, out var l) ? l : (@"shell:AppsFolder\" + id, @"shell:AppsFolder\" + id);
+
+    // ---------- windows ----------
+
+    public static bool IsAppWindow(IntPtr h)
+    {
+        if (!N.IsWindowVisible(h) || N.GetWindowTextLength(h) == 0 || N.Cloaked(h)) return false;
+        long ex = (long)N.GetWindowLongPtr(h, -20);
+        if ((ex & 0x40000) == 0 && ((ex & 0x80) != 0 || (ex & 0x08000000) != 0 || N.GetWindow(h, 4) != 0)) return false;
+        N.GetWindowThreadProcessId(h, out uint pid); if (pid == me) return N.Class(h).StartsWith("HwndWrapper");
+        var c = N.Class(h); return c is not ("Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Windows.UI.Core.CoreWindow");
+    }
+
+    public static (string exe, string aumid) Identify(IntPtr h)
+    {
+        if (ident.TryGetValue(h, out var r)) return r;
+        N.GetWindowThreadProcessId(h, out uint pid);
+        if (N.Class(h) == "ApplicationFrameWindow") N.EnumChildWindows(h, (c, _) => { N.GetWindowThreadProcessId(c, out uint p2); if (p2 != pid) { pid = p2; return false; } return true; }, 0);
+        string exe = null, id = null;
+        var p = N.OpenProcess(0x1000, false, pid);
+        if (p != 0)
+        {
+            var s = new StringBuilder(1024); int n = 1024; if (N.QueryFullProcessImageName(p, 0, s, ref n)) exe = s.ToString();
+            var a = new StringBuilder(260); n = 260; if (N.GetApplicationUserModelId(p, ref n, a) == 0) id = a.ToString();
+            N.CloseHandle(p);
+        }
+        id = WindowAppId(h) ?? id;
+        return ident[h] = (exe, id);
+    }
+    static PROPERTYKEY idKey = new() { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
+    static string WindowAppId(IntPtr h)
+    {
+        var g = typeof(IPropertyStore).GUID; if (N.SHGetPropertyStoreForWindow(h, ref g, out var s) != 0 || s == null) return null;
+        try { return Str(s); } finally { Marshal.ReleaseComObject(s); }
+    }
+    static string Str(IPropertyStore s) { if (s.GetValue(ref idKey, out var v) != 0) return null; string r = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : null; N.PropVariantClear(ref v); return string.IsNullOrEmpty(r) ? null : r; }
+
+    static string NameOf(string exe, string aumid)
+    {
+        if (aumid != null && Known.TryGetValue(aumid, out var n)) return n;
+        if (exe == null) return "App";
+        try { var d = FileVersionInfo.GetVersionInfo(exe).FileDescription; if (!string.IsNullOrWhiteSpace(d)) return d.Trim(); } catch { }
+        return Path.GetFileNameWithoutExtension(exe);
+    }
+    static string Squash(string s) => s == null ? "" : Regex.Replace(s.ToLowerInvariant(), "[^a-z0-9]", "");
+
+    static bool Same(AppItem i, string exe, string id, string name)
+    {
+        if (i.Kind != Kind.App) return false;
+        if (id != null && string.Equals(i.Aumid, id, StringComparison.OrdinalIgnoreCase)) return true;
+        if (exe != null && string.Equals(i.Exe, exe, StringComparison.OrdinalIgnoreCase)) return id == null || i.Aumid == null || !id.Contains('!');
+        if (!i.Pinned) return false;
+        var a = Squash(i.Name); return a.Length > 2 && (a == Squash(name) || exe != null && a == Squash(Path.GetFileNameWithoutExtension(exe)));
+    }
+
+    public static void Refresh()
+    {
+        var wins = new List<IntPtr>(); N.EnumWindows((h, _) => { if (IsAppWindow(h)) wins.Add(h); return true; }, 0);
+        seen = new HashSet<IntPtr>(wins); foreach (var i in Items) i.Wins.Clear();
+        foreach (var h in wins)
+        {
+            var cls = N.Class(h);
+            if (cls is "CabinetWClass" or "ExploreWClass") { Files.Wins.Add(h); continue; }
+            var (exe, id) = Identify(h); if (exe == null && id == null) continue;
+            var name = NameOf(exe, id); var it = Items.Find(i => Same(i, exe, id, name));
+            if (it == null)
+            {
+                if (!Config.I.ShowRunning) { continue; }
+                it = new AppItem { Key = id ?? exe, Name = name, Exe = exe, Aumid = id, Launch = id != null && id.Contains('!') ? @"shell:AppsFolder\" + id : exe };
+                Items.Add(it);
+            }
+            it.Exe ??= exe; it.Gone = false; it.Appear.To = 1; it.Wins.Add(h);
+        }
+        foreach (var i in Items) { if (i.Wins.Count > 0 && i.BounceT >= 0) i.BounceT = Math.Max(i.BounceT, 100); if (i.Kind == Kind.App && !i.Pinned && i.Wins.Count == 0 && !i.Gone) { i.Gone = true; i.Appear.To = 0; } }
+
+        var fg = N.GetForegroundWindow(); N.GetWindowThreadProcessId(fg, out uint fp);
+        if (fp != me || N.Class(fg).StartsWith("HwndWrapper"))
+        {
+            Active = fg; ActiveApp = Items.Find(i => i.Wins.Contains(fg));
+            var c = fg == 0 ? "" : N.Class(fg);
+            if (fp == me) ActiveName = "Flipside Settings";
+            else if (ActiveApp != null) ActiveName = ActiveApp.Name;
+            else if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "") ActiveName = "File Explorer";
+            else if (IsAppWindow(fg)) { var (e, a) = Identify(fg); ActiveName = NameOf(e, a); }
+        }
+        Fullscreen = IsFullscreen(fg);
+        var sig = new HashCode(); sig.Add(Active); sig.Add(ActiveName); foreach (var i in Items) { sig.Add(i.Key); sig.Add(i.Name); sig.Add(i.Gone); sig.Add(i.Appear.Moving); foreach (var h in i.Wins) sig.Add(h); }
+        int now = sig.ToHashCode(); if (now != lastSig) { lastSig = now; Changed?.Invoke(); }
+    }
+
+    public static bool IsFullscreen(IntPtr h)
+    {
+        if (h == 0 || !N.IsWindowVisible(h) || N.IsIconic(h)) return false;
+        var c = N.Class(h); if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "FlipsideSurface" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "MultitaskingViewFrame" or "ForegroundStaging") return false;
+        N.GetWindowRect(h, out var r); var m = Gpu.Mon; if (!(r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B)) return false;
+        return !N.IsZoomed(h) || ((long)N.GetWindowLongPtr(h, -16) & 0xC00000) == 0;
+    }
+
+    /// <summary>True when an open window on the main screen touches this box.</summary>
+    public static bool Covered(RECT box)
+    {
+        foreach (var i in Items) foreach (var h in i.Wins) if (!N.IsIconic(h) && N.IsWindow(h) && N.Frame(h).Hits(box)) return true;
+        return false;
+    }
+
+    // ---------- actions ----------
+
+    public static void Click(AppItem i)
+    {
+        if (i.Kind == Kind.Trash) { N.Open("explorer.exe", "shell:RecycleBinFolder"); return; }
+        if (i.Kind == Kind.Launcher) { App.Search.Toggle("Apps"); return; }
+        if (i.Wins.Count == 0) { Start(i); return; }
+        if (i.Wins.Contains(Active) && !N.IsIconic(Active)) { foreach (var h in i.Wins) N.ShowWindowAsync(h, 6); return; }
+        N.Focus(i.Wins.FirstOrDefault(h => !N.IsIconic(h), i.Wins[0]));
+    }
+    public static void Start(AppItem i)
+    {
+        i.BounceT = 0;
+        if (i.Kind == Kind.Files) N.Open("explorer.exe");
+        else if (i.Launch != null) N.Open(i.Launch); else if (i.Exe != null) N.Open(i.Exe);
+    }
+    public static void SavePins()
+    {
+        Config.I.Pins = Items.Where(i => i.Kind == Kind.App && i.Pinned).Select(i => new Pin { Name = i.Name, Exe = i.Exe, Aumid = i.Aumid, Launch = i.Launch }).ToList(); Config.Save();
+    }
+
+    static List<Pin> SeedPins()
+    {
+        var l = new List<Pin>();
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+        try
+        {
+            // Store apps pinned to the taskbar only live in this value, as app ids
+            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband");
+            if (k?.GetValue("Favorites") is byte[] b)
+                foreach (var off in new[] { 0, 1 })
+                    foreach (Match m in Regex.Matches(Encoding.Unicode.GetString(b, off, (b.Length - off) & ~1), @"[A-Za-z0-9.\-]{3,60}_[a-z0-9]{13}![A-Za-z0-9.\-]{1,60}"))
+                        if (!l.Any(p => p.Aumid == m.Value) && !m.Value.StartsWith("Microsoft.WindowsStore")) l.Add(new Pin { Name = m.Value.Split('_')[0].Split('.').Last(), Aumid = m.Value, Launch = @"shell:AppsFolder\" + m.Value });
+        }
+        catch (Exception e) { Log.Write("pins: " + e.Message); }
+        if (Directory.Exists(dir)) foreach (var f in Directory.GetFiles(dir, "*.lnk"))
+            {
+                var n = Path.GetFileNameWithoutExtension(f); if (n == "File Explorer") continue;
+                var (exe, id) = ReadLink(f); l.Add(new Pin { Name = n, Launch = f, Exe = exe, Aumid = id });
+            }
+        return l;
+    }
+    public static (string exe, string id) ReadLink(string lnk)
+    {
+        try
+        {
+            var o = new ShellLink(); ((IPersistFile)o).Load(lnk, 0); var s = new StringBuilder(1024); ((IShellLinkW)o).GetPath(s, 1024, 0, 0);
+            string id = Str((IPropertyStore)o); var exe = s.ToString(); var a = new StringBuilder(1024); ((IShellLinkW)o).GetArguments(a, 1024);
+            var m = Regex.Match(a.ToString(), @"--processStart[ =]""?([^"" ]+\.exe)");
+            if (m.Success && exe.EndsWith("Update.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                // Discord-style updaters: find the real program in the newest app-x.y.z folder
+                var root = Path.GetDirectoryName(exe); var real = Directory.GetDirectories(root, "app-*").OrderByDescending(Directory.GetLastWriteTime).Select(d => Path.Combine(d, m.Groups[1].Value)).FirstOrDefault(File.Exists);
+                if (real != null) exe = real;
+            }
+            Marshal.ReleaseComObject(o); return (exe.Length > 0 ? exe : null, id);
+        }
+        catch (Exception e) { Log.Write("link " + lnk + ": " + e.Message); return (null, null); }
+    }
+}
+
+/// <summary>Loads app icons and restyles them (colour, dark, clear glass, tinted).</summary>
+public static class Icons
+{
+    public const int Size = 192;
+    static readonly ConcurrentDictionary<string, byte[]> raw = new(); static readonly Dictionary<string, ID2D1Bitmap1> done = new(); static readonly HashSet<string> busy = new();
+    static readonly BlockingCollection<Action> work = new();
+    static Icons() { for (int i = 0; i < 2; i++) { var t = new Thread(() => { foreach (var a in work.GetConsumingEnumerable()) try { a(); } catch (Exception e) { Log.Write("icon " + e.Message); } }) { IsBackground = true, Name = "icons" }; t.SetApartmentState(ApartmentState.STA); t.Start(); } }
+
+    public static void Reset() { lock (Gpu.Lock) { foreach (var b in done.Values) b?.Dispose(); done.Clear(); busy.Clear(); } }
+
+    /// <summary>Returns the styled icon, or null while it is still loading. Call with Gpu.Lock held.</summary>
+    public static ID2D1Bitmap1 Get(string path, string style = null)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        style ??= Config.I.IconStyle; var k = path + "|" + style + "|" + Config.I.IconShape + (style == "Tinted" ? Config.I.IconColour : 0);
+        if (done.TryGetValue(k, out var b)) return b;
+        if (!busy.Add(k)) return null;
+        var c = Config.I.IconColour; var shape = Config.I.IconShape;
+        work.Add(() =>
+        {
+            var r = raw.GetOrAdd(path, p => Load(p)); var px = r == null ? null : Bake(r, style, c, shape);
+            lock (Gpu.Lock) { done[k] = px == null ? null : Upload(px, Size, Size); }
+            Ui.Post(() => { foreach (var s in Surface.All) s.Dirty = true; });
+        });
+        return null;
+    }
+    public static unsafe ID2D1Bitmap1 Upload(byte[] px, int w, int h)
+    {
+        fixed (byte* p = px) return Gpu.Dc.CreateBitmap(new Vortice.Mathematics.SizeI(w, h), (IntPtr)p, (uint)(w * 4), new BitmapProperties1(new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied)));
+    }
+
+    static byte[] Load(string path)
+    {
+        if (path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
+        {
+            using var s = File.OpenRead(path); System.Windows.Media.Imaging.BitmapSource b = System.Windows.Media.Imaging.BitmapDecoder.Create(s, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+            b = new System.Windows.Media.Imaging.FormatConvertedBitmap(new System.Windows.Media.Imaging.TransformedBitmap(b, new System.Windows.Media.ScaleTransform(256.0 / b.PixelWidth, 256.0 / b.PixelHeight)), System.Windows.Media.PixelFormats.Bgra32, null, 0); var q = new byte[256 * 256 * 4]; b.CopyPixels(new System.Windows.Int32Rect(0, 0, Math.Min(256, b.PixelWidth), Math.Min(256, b.PixelHeight)), q, 1024, 0); return q;
+        }
+        var g = typeof(IShellItemImageFactory).GUID; N.SHCreateItemFromParsingName(path, 0, ref g, out var f);
+        try { if (f.GetImage(new SIZE { W = 256, H = 256 }, 0x4, out var hb) != 0) return null; try { return Bits(hb, 256); } finally { N.DeleteObject(hb); } }
+        finally { Marshal.ReleaseComObject(f); }
+    }
+    static byte[] Bits(IntPtr hb, int want)
+    {
+        N.GetObject(hb, Marshal.SizeOf<BITMAP>(), out var bm); int w = bm.bmWidth, h = Math.Abs(bm.bmHeight);
+        var bi = new BITMAPINFOHEADER { biSize = 40, biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 }; var b = new byte[w * h * 4];
+        var dc = N.CreateCompatibleDC(0); N.GetDIBits(dc, hb, 0, (uint)h, b, ref bi, 0); N.DeleteDC(dc);
+        bool any = false; for (int i = 3; i < b.Length && !any; i += 4) any = b[i] != 0; if (!any) for (int i = 3; i < b.Length; i += 4) b[i] = 255;
+        if (w == want && h == want) return b;
+        var o = new byte[want * want * 4]; float s = Math.Max(w, h) / (float)want;
+        for (int y = 0; y < want; y++) for (int x = 0; x < want; x++) { int sx = (int)((x + .5f) * s), sy = (int)((y + .5f) * s); if (sx < w && sy < h) Buffer.BlockCopy(b, (sy * w + sx) * 4, o, (y * want + x) * 4, 4); }
+        return o;
+    }
+    /// <summary>Turns another program's tray icon into pixels.</summary>
+    public static byte[] FromHIcon(IntPtr icon, int s)
+    {
+        var bi = new BITMAPINFOHEADER { biSize = 40, biWidth = s, biHeight = -s, biPlanes = 1, biBitCount = 32 }; var dc = N.CreateCompatibleDC(0);
+        var bmp = N.CreateDIBSection(dc, ref bi, 0, out var bits, 0, 0); var old = N.SelectObject(dc, bmp); bool ok = N.DrawIconEx(dc, 0, 0, icon, s, s, 0, 0, 3);
+        var b = new byte[s * s * 4]; Marshal.Copy(bits, b, 0, b.Length); N.SelectObject(dc, old); N.DeleteObject(bmp); N.DeleteDC(dc);
+        if (!ok) return null; bool any = false; for (int i = 3; i < b.Length && !any; i += 4) any = b[i] != 0;
+        if (!any) for (int i = 0; i < b.Length; i += 4) if ((b[i] | b[i + 1] | b[i + 2]) != 0) b[i + 3] = 255;
+        return b;
+    }
+
+    static float Lum(float r, float g, float b) => r * .299f + g * .587f + b * .114f;
+    static float Smooth(float a, float b, float x) { x = Math.Clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }
+
+    static byte[] Bake(byte[] src, string style, int colour, string shape)
+    {
+        const int N0 = 256; int O = Size;
+        int x0 = N0, y0 = N0, x1 = -1, y1 = -1; double cover = 0;
+        for (int y = 0; y < N0; y++) for (int x = 0; x < N0; x++) { int a = src[(y * N0 + x) * 4 + 3]; if (a > 20) { x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); } cover += a / 255.0; }
+        if (x1 < x0) return null;
+        float bw = x1 - x0 + 1, bh = y1 - y0 + 1; float side = Math.Max(bw, bh), cx = (x0 + x1 + 1) / 2f, cy = (y0 + y1 + 1) / 2f;
+        double solid = cover / (bw * bh); bool disc = solid is > .74 and < .83 && bw / bh is > .95f and < 1.05f; // round badge, like Discord's
+        bool plate = (solid > .865 || disc) && bw / bh is > .85f and < 1.18f;
+
+        (float r, float g, float b, float a) At(float fx, float fy)
+        {
+            // straight-alpha bilinear sample
+            fx -= .5f; fy -= .5f; int ix = (int)MathF.Floor(fx), iy = (int)MathF.Floor(fy); float tx = fx - ix, ty = fy - iy; float r = 0, g = 0, b = 0, a = 0;
+            for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) { int px = ix + i, py = iy + j; if (px < 0 || py < 0 || px >= N0 || py >= N0) continue; float w = (i == 0 ? 1 - tx : tx) * (j == 0 ? 1 - ty : ty); int k = (py * N0 + px) * 4; b += src[k] * w; g += src[k + 1] * w; r += src[k + 2] * w; a += src[k + 3] * w; }
+            if (a < 1) return (0, 0, 0, 0); return (Math.Min(1, r / a), Math.Min(1, g / a), Math.Min(1, b / a), a / 255f);
+        }
+
+        bool mono = style is "Transparent" or "Tinted"; bool bare = shape == "No tile" && !mono;
+        float lo = 0, hi = 1; (float r, float g, float b)[] bg = null; float far = 1; bool picture = false;
+        if (mono)
+        {
+            var ls = new List<float>(); for (int y = y0; y <= y1; y += 3) for (int x = x0; x <= x1; x += 3) { var c = At(x + .5f, y + .5f); if (c.a > .5f) ls.Add(Lum(c.r, c.g, c.b)); }
+            ls.Sort(); if (ls.Count > 0) { lo = ls[(int)(ls.Count * .04f)]; hi = ls[(int)(ls.Count * .96f)]; }
+            if (plate)
+            {
+                // colour of the icon's own background, measured near each of its four sides
+                bg = new (float, float, float)[4]; float inset = side * .085f; float spread = 0;
+                for (int s = 0; s < 4; s++)
+                {
+                    var l = new List<(float r, float g, float b)>();
+                    for (int q = -6; q <= 6; q++) { float off = q / 6f * side * .24f; var c = s switch { 0 => At(cx + off, y0 + inset), 1 => At(x1 - inset, cy + off), 2 => At(cx + off, y1 - inset), _ => At(x0 + inset, cy + off) }; if (c.a > .6f) l.Add((c.r, c.g, c.b)); }
+                    if (l.Count == 0) { picture = true; break; }
+                    l.Sort((a, b) => Lum(a.r, a.g, a.b).CompareTo(Lum(b.r, b.g, b.b))); bg[s] = l[l.Count / 2];
+                    spread = Math.Max(spread, Lum(l[^1].r, l[^1].g, l[^1].b) - Lum(l[0].r, l[0].g, l[0].b));
+                }
+                if (spread > .42f) picture = true;
+                if (!picture) { var ds = new List<float>(); for (int y = y0; y <= y1; y += 3) for (int x = x0; x <= x1; x += 3) { var c = At(x + .5f, y + .5f); if (c.a > .8f) ds.Add(Dist(c, x, y)); } ds.Sort(); far = ds.Count > 0 ? ds[(int)(ds.Count * .985f)] : 0; if (far < .10f) picture = true; }
+                if (disc && picture) { plate = picture = false; }
+            }
+            else disc = false;
+        }
+        bool pale = false; if (!mono && !plate) { double sl = 0, sa = 0; for (int y = y0; y <= y1; y += 3) for (int x = x0; x <= x1; x += 3) { var c = At(x + .5f, y + .5f); sl += Lum(c.r, c.g, c.b) * c.a; sa += c.a; } pale = sl / Math.Max(1, sa) > .88; } // white logos need a dark tile
+        float Dist((float r, float g, float b, float a) c, float x, float y)
+        {
+            float u = Math.Clamp((x - x0) / bw, 0, 1), v = Math.Clamp((y - y0) / bh, 0, 1); float wt = 1 - v, wb = v, wl = 1 - u, wr = u;
+            float r = (bg[0].r * wt + bg[2].r * wb + bg[3].r * wl + bg[1].r * wr) / 2, g = (bg[0].g * wt + bg[2].g * wb + bg[3].g * wl + bg[1].g * wr) / 2, b = (bg[0].b * wt + bg[2].b * wb + bg[3].b * wl + bg[1].b * wr) / 2;
+            return MathF.Sqrt((c.r - r) * (c.r - r) + (c.g - g) * (c.g - g) + (c.b - b) * (c.b - b));
+        }
+
+        float tr = ((colour >> 16) & 255) / 255f, tg = ((colour >> 8) & 255) / 255f, tb = (colour & 255) / 255f;
+        if (disc && !mono) plate = false; bool full = plate && !(mono && !picture); float share = bare ? .98f : full ? 1f : disc ? 1.12f : plate ? .98f : .70f; float step = side / (O * share);
+        var f = new float[O * O * 4];
+        Parallel.For(0, O, y =>
+        {
+            for (int x = 0; x < O; x++)
+            {
+                float R = 0, G = 0, B = 0, Al = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    float sx = cx + (x + .25f + (k & 1) * .5f - O / 2f) * step, sy = cy + (y + .25f + (k >> 1) * .5f - O / 2f) * step; var c = At(sx, sy); if (c.a <= 0) continue;
+                    float a = c.a, v;
+                    if (mono)
+                    {
+                        float lum = Lum(c.r, c.g, c.b);
+                        if (plate && !picture) { a *= Smooth(.22f, .62f, Dist(c, sx, sy) / far); v = .84f + .16f * lum; }
+                        else if (picture) { v = .30f + .70f * lum; a *= .92f; }
+                        else v = hi - lo < .14f ? 1 : .50f + .50f * Math.Clamp((lum - lo) / (hi - lo), 0, 1);
+                        if (style == "Tinted") { float m = .45f + v * .75f; R += Math.Min(1, tr * m + (v - .8f) * .3f) * a; G += Math.Min(1, tg * m + (v - .8f) * .3f) * a; B += Math.Min(1, tb * m + (v - .8f) * .3f) * a; }
+                        else { R += v * a; G += v * a; B += v * a; }
+                    }
+                    else { R += c.r * a; G += c.g * a; B += c.b * a; }
+                    Al += a;
+                }
+                int i = (y * O + x) * 4; f[i] = B / 4; f[i + 1] = G / 4; f[i + 2] = R / 4; f[i + 3] = Al / 4;
+            }
+        });
+
+        var o = new byte[O * O * 4]; bool glassTile = style == "Transparent";
+        Parallel.For(0, O, y =>
+        {
+            for (int x = 0; x < O; x++)
+            {
+                int i = (y * O + x) * 4; float a = f[i + 3], r = f[i + 2], g = f[i + 1], b = f[i];
+                if (!glassTile && !bare)
+                {
+                    // solid tile behind the icon, light or dark
+                    float v = y / (float)O; float t = style == "Default" && !pale ? 1 - .07f * v : .20f - .09f * v; float k = 1 - a; r += t * k; g += t * k; b += t * 1.02f * k; a = 1;
+                }
+                float m = bare ? 1 : glassTile && !(plate && picture) ? 1 : Mask(x + .5f, y + .5f, O, shape == "Circles");
+                if (!glassTile && !bare) { float rim = Mask(x + .5f, y + .5f, O, shape == "Circles") - Mask(x + .5f, y + .5f, O, shape == "Circles", 2.4f); float s = rim * (.10f + .22f * (1 - y / (float)O)); r += s * (1 - r); g += s * (1 - g); b += s * (1 - b); }
+                o[i] = B8(b * m); o[i + 1] = B8(g * m); o[i + 2] = B8(r * m); o[i + 3] = B8(a * m);
+            }
+        });
+        return o;
+        static byte B8(float v) => (byte)(Math.Clamp(v, 0, 1) * 255 + .5f);
+    }
+    static float Mask(float x, float y, int O, bool circle, float inset = 0)
+    {
+        float h = O / 2f - inset; float dx = Math.Abs(x - O / 2f), dy = Math.Abs(y - O / 2f);
+        if (circle) return Math.Clamp(h - MathF.Sqrt(dx * dx + dy * dy) + .5f, 0, 1);
+        float r = O * .31f; float qx = Math.Max(dx - h + r, 0), qy = Math.Max(dy - h + r, 0); const float n = 2.6f;
+        float d = Math.Max(dx, dy) - h; if (qx > 0 && qy > 0) d = MathF.Pow(MathF.Pow(qx, n) + MathF.Pow(qy, n), 1 / n) - r;
+        return Math.Clamp(.5f - d, 0, 1);
+    }
+}

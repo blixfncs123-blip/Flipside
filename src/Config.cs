@@ -1,0 +1,92 @@
+using System.Text.Json;
+using Microsoft.Win32;
+using Vortice.Mathematics;
+
+namespace Flipside;
+
+public class Pin { public string Name { get; set; } public string Launch { get; set; } public string Exe { get; set; } public string Aumid { get; set; } }
+
+public class Config
+{
+    public string Appearance { get; set; } = "Dark";          // Light, Dark, Auto
+    public float GlassTint { get; set; } = .18f;              // 0 clear .. 1 frosted
+    public float GlassOpacity { get; set; } = 0f;
+    public string IconStyle { get; set; } = "Transparent";    // Default, Dark, Transparent, Tinted
+    public int IconColour { get; set; } = 0x2F7CF6;
+    public string IconShape { get; set; } = "Glass tiles";    // Glass tiles, Circles, No tile
+    public float DockSize { get; set; } = 48;
+    public float Magnify { get; set; } = .36f;
+    public string DockHide { get; set; } = "Covered";         // Never, Covered, Always
+    public bool Previews { get; set; } = true;
+    public bool RunningDots { get; set; } = true;
+    public bool ShowRunning { get; set; } = true;
+    public bool HideTaskbar { get; set; } = true;
+    public bool HideAllTaskbars { get; set; } = false;
+    public bool MenuBar { get; set; } = true;
+    public bool TrayIcons { get; set; } = true;
+    public bool TrayOpen { get; set; } = false;
+    public bool Seconds { get; set; } = false;
+    public bool Clock24 { get; set; } = true;
+    public string SearchKey { get; set; } = "Alt+Space";
+    public bool WindowButtons { get; set; } = true;           // red, yellow and green buttons on every window
+    public bool WindowAnimations { get; set; } = true;        // windows grow out of and pour back into the dock
+    public bool WinKeySearch { get; set; } = true;            // tap the Windows key for search
+    public string WebSearch { get; set; } = "https://www.google.com/search?q=";
+    public bool SearchFiles { get; set; } = true;
+    public bool SearchClipboard { get; set; } = true;
+    public bool ShowInScreenshots { get; set; } = false;
+    public string Wallpaper { get; set; } = "";               // "" the normal one, "own:snow", or "video:C:\\clip.mp4"
+    public List<string> Videos { get; set; } = new();
+    public List<string> HiddenControls { get; set; } = new();
+    public List<Pin> Pins { get; set; } = null;
+
+    /// <summary>Next to the program if settings are already there (a portable copy), otherwise in the user's own app data.</summary>
+    public static readonly string Dir = FindDir();
+    static string FindDir()
+    {
+        var here = Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory; if (File.Exists(Path.Combine(here, "config.json"))) return here;
+        var d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Flipside"); try { Directory.CreateDirectory(d); return d; } catch { return here; }
+    }
+    static readonly string PathName = Path.Combine(Dir, "config.json");
+    static readonly JsonSerializerOptions Opt = new() { WriteIndented = true };
+    public static Config I = Load();
+    static Config Load()
+    {
+        try { if (File.Exists(PathName)) return JsonSerializer.Deserialize<Config>(File.ReadAllText(PathName)) ?? new(); }
+        catch (Exception e) { Log.Write("config unreadable, using defaults: " + e.Message); try { File.Copy(PathName, PathName + ".bad", true); } catch { } }
+        return new();
+    }
+    static readonly object L = new();
+    public static void Save()
+    {
+        if (Film.On) return;
+        lock (L) try { var t = PathName + ".tmp"; File.WriteAllText(t, JsonSerializer.Serialize(I, Opt)); File.Move(t, PathName, true); }
+            catch (Exception e) { Log.Write("config save: " + e.Message); }
+    }
+    /// <summary>Call after any change: saves, then redraws everything.</summary>
+    public static void Changed() { Save(); Ui.Post(App.Refresh); }
+}
+
+public static class Theme
+{
+    const string K = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    public static bool WindowsLight { get { using var k = Registry.CurrentUser.OpenSubKey(K); return k?.GetValue("AppsUseLightTheme") is int i && i == 1; } }
+    public static bool Light;
+    public static void Update() => Light = Config.I.Appearance switch { "Light" => true, "Dark" => false, _ => WindowsLight };
+    public static Color4 Accent => new(((Config.I.IconColour >> 16) & 255) / 255f, ((Config.I.IconColour >> 8) & 255) / 255f, (Config.I.IconColour & 255) / 255f, 1);
+    public static readonly Color4 Blue = new(.04f, .48f, 1f, 1);
+
+    /// <summary>Switches Flipside and Windows between light and dark together.</summary>
+    public static void Set(bool light)
+    {
+        Config.I.Appearance = light ? "Light" : "Dark"; SetWindows(light); Config.Changed();
+    }
+    public static void SetWindows(bool light)
+    {
+        Task.Run(() =>
+        {
+            using (var k = Registry.CurrentUser.CreateSubKey(K)) { k.SetValue("AppsUseLightTheme", light ? 1 : 0); k.SetValue("SystemUsesLightTheme", light ? 1 : 0); }
+            N.SendMessageTimeout(new IntPtr(0xFFFF), 0x1A, 0, "ImmersiveColorSet", 2, 200, out _);
+        });
+    }
+}
