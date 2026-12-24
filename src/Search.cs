@@ -38,6 +38,7 @@ public class Search : Surface
         switch (m)
         {
             case 0x06: if (((long)w & 0xFFFF) == 0 && Visible && !App.Hold && Clock.Now - App.OpenedAt > 250) Hide(); return false;
+            case 0x10: Hide(); return true; // Alt+F4 closes the search box, not Flipside's search for good
             case 0x100 or 0x102 or 0x104 when !Visible: return true;
             case 0x102:
                 char c = (char)w; if (c >= ' ' && c != 127) { if (all) { q = ""; caret = 0; } q = q.Insert(caret, c.ToString()); caret++; Changed(); } return true;
