@@ -22,6 +22,7 @@
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
   <ItemGroup><Using Include="System.IO" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Logo.png" LogicalName="Logo.png" /><EmbeddedResource Include="LogoSmall.png" LogicalName="LogoSmall.png" /></ItemGroup>
   <ItemGroup>
     <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
     <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />

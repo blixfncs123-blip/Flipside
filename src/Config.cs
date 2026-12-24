@@ -29,6 +29,8 @@ public class Config
     public bool TrayOpen { get; set; } = false;
     public bool WallpaperMotion { get; set; } = true;         // off: Flipside's own wallpapers and videos stay still
     public int WallpaperTip { get; set; } = 3;                // how many more times to point out the wallpapers, 0 once they've been looked at
+    public bool LookForUpdates { get; set; } = true;          // ask GitHub once a day if there is a newer version
+    public long UpdateLater { get; set; }                     // don't bring up a new version again before this time
     public bool Seconds { get; set; } = false;
     public bool Clock24 { get; set; } = true;
     public string SearchKey { get; set; } = "Alt+Space";

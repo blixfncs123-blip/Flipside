@@ -9,7 +9,7 @@ namespace Flipside;
 
 public static class App
 {
-    public static int UiThread; public static Dock Dock; public static readonly List<Dock> Docks = new(); public static Preview Preview; public static MenuBar Bar; public static readonly List<MenuBar> Bars = new(); public static Popup Popup; public static ControlCenter Control; public static Search Search; public static Hint Hint;
+    public static int UiThread; public static Dock Dock; public static readonly List<Dock> Docks = new(); public static Preview Preview; public static MenuBar Bar; public static readonly List<MenuBar> Bars = new(); public static Popup Popup; public static ControlCenter Control; public static Search Search; public static Hint Hint; public static UpdateCard UpdateCard;
     public static long Frame;
     public static long OpenedAt; static bool quit; static IntPtr host; static readonly N.WndProc proc = Proc; static bool wasDown, wasEsc;
     public static bool HideFromCapture => true; public static bool Hold; // Hold: used by the test script to keep panels open
@@ -21,6 +21,7 @@ public static class App
         if (a.Length >= 3 && a[0] == "--guard") return Guard(int.Parse(a[1]), uint.Parse(a[2]), a.Length > 3 ? int.Parse(a[3]) : -1);
         if (a.Length >= 2 && a[0] == "--stills") { Gpu.Init(); foreach (var o in Live.Own) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(Live.Still(o.id, 1920, 1080, a.Length > 2 ? float.Parse(a[2]) : 0))); using var f = File.Create(Path.Combine(a[1], o.id + ".png")); e.Save(f); } return 0; }
         if (a.Length >= 3 && a[0] == "--icons") { Icons.Sheet(a[1], a[2], a.Length > 3 ? a[3] : "Dark", a.Length > 4 ? a[4] : "Glass tiles"); return 0; } // draws the icons of the listed apps into a folder, for testing
+        if (a.Length == 2 && a[0] == "--updated") { Update.Arrive(a[1]); a = Array.Empty<string>(); }
         var running = N.FindWindow(HostClass, null);
         if (running != 0) return Tell(running, a.Length > 0 ? string.Join(" ", a) : "settings");
         if (a.Length > 0 && a[0] == "quit") return 0;
@@ -42,8 +43,8 @@ public static class App
         var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = Taskbar.Real }; uint state = (uint)N.SHAppBarMessage(4, ref d);
         Process.Start(new ProcessStartInfo(Environment.ProcessPath, $"--guard {Environment.ProcessId} {state} {WinAnim.Native()}") { UseShellExecute = false, CreateNoWindow = true });
 
-        Popup = new Popup(); Preview = new Preview(); Control = new ControlCenter(); Dock = new Dock(Gpu.Main); Docks.Add(Dock); Bar = new MenuBar(Gpu.Main); Bars.Add(Bar); Search = new Search(); Hint = new Hint();
-        Gpu.Main.Start(); Screens(); Sound.Start(); Brightness.Start(); Media.Start(); Radios.Start(); Apps.Start(); Tray.Start();
+        Popup = new Popup(); Preview = new Preview(); Control = new ControlCenter(); Dock = new Dock(Gpu.Main); Docks.Add(Dock); Bar = new MenuBar(Gpu.Main); Bars.Add(Bar); Search = new Search(); Hint = new Hint(); UpdateCard = new UpdateCard();
+        Gpu.Main.Start(); Screens(); Sound.Start(); Brightness.Start(); Media.Start(); Radios.Start(); Apps.Start(); Tray.Start(); Update.Start();
         WinKey.Start(); WinButtons.Start(); WinAnim.Begin(); SetHotkey(); Live.Apply(); Ui.Every(700, Taskbar.Update); Ui.Every(120, Surface.CheckMouse); Ui.Every(250, Arrange); Ui.After(120, () => { Refresh(); Log.Write("ready"); }); Ui.After(9000, () => Task.Run(() => { GC.Collect(2, GCCollectionMode.Aggressive, true, true); })); // starting up leaves a lot behind
         if (Config.I.ShowInScreenshots) Ui.After(900, () => ScreenshotMode(true));
     }
@@ -131,7 +132,7 @@ public static class App
         {
             if (m == 0x312) { Search.Toggle(); return 0; }
             if (m == 0x4A) { var c = Marshal.PtrToStructure<COPYDATASTRUCT>(l); if (c.dwData == 77) { var s = Marshal.PtrToStringUni(c.lpData, c.cbData / 2); Ui.Post(() => Command(s)); return 1; } }
-            if (m == 0x7E) Ui.After(1500, RestartSelf);          // resolution changed: start again at the new size
+            if (m == 0x7E) Ui.After(1500, () => Restart());          // resolution changed: start again at the new size
             if (m is 0x16 or 0x11) { if (m == 0x16) Cleanup(); return 1; }
         }
         catch (Exception e) { Log.Write("host: " + e); }
@@ -160,7 +161,8 @@ public static class App
             case "dockstate": Log.Write("dockstate " + arg + ": " + Dock.State); break;
             case "drop": Dock.LoseGrab(); break;
             case "hint": Hint.Test(arg); break;
-            case "hintpic" or "dockpic": { (byte[] px, int w, int h) hp; lock (Gpu.Lock) hp = (cmd == "dockpic" ? (Surface)Dock : Hint).Snapshot(); var he = new PngBitmapEncoder(); he.Frames.Add(BitmapFrame.Create(BitmapSource.Create(hp.w, hp.h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32, null, hp.px, hp.w * 4))); using var hf = File.Create(arg); he.Save(hf); break; } // only the note or the dock itself
+            case "update": if (arg == "state") Log.Write($"update {Update.Now}: {Update.Words}"); else if (arg.StartsWith("card ")) UpdateCard.Test(arg[5..]); else if (arg == "look") Update.Quiet(); else Update.Press(); break;
+            case "hintpic" or "dockpic" or "updatepic": { (byte[] px, int w, int h) hp; lock (Gpu.Lock) hp = (cmd == "dockpic" ? (Surface)Dock : cmd == "updatepic" ? UpdateCard : Hint).Snapshot(); var he = new PngBitmapEncoder(); he.Frames.Add(BitmapFrame.Create(BitmapSource.Create(hp.w, hp.h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32, null, hp.px, hp.w * 4))); using var hf = File.Create(arg); he.Save(hf); break; } // only the note or the dock itself
             case "motion": Config.I.WallpaperMotion = arg == "on"; Live.Apply(); break; // for testing, not saved
             case "wallstate": Log.Write($"wallstate [{Config.I.Wallpaper}] problem [{Live.Problem}] {Live.Stats()}"); break;
             case "wallpaper": Live.Choose(arg == "none" ? "" : arg); break;
@@ -177,7 +179,7 @@ public static class App
             case "shot2": if (Gpu.Displays.Count > 1) Shot(arg, Gpu.Displays[1]); break;
             case "whole": Gpu.Whole = arg == "on"; break;
             case "shot": Shot(arg); break;
-            case "mouse" or "click" or "right": var z = arg.Split(' '); Surface on = z[0] switch { "dock" => Dock, "bar" => Bar, "dock2" => Docks[^1], "bar2" => Bars[^1], "control" => Control, "menu" => Popup, "search" => Search, "hint" => Hint, _ => Preview }; on.Poke(float.Parse(z[1]), z[2][0] == 'b' ? on.H / on.S - float.Parse(z[2][1..]) : float.Parse(z[2]), cmd == "click" ? 1 : cmd == "right" ? 2 : 0); break;
+            case "mouse" or "click" or "right": var z = arg.Split(' '); Surface on = z[0] switch { "dock" => Dock, "bar" => Bar, "dock2" => Docks[^1], "bar2" => Bars[^1], "control" => Control, "menu" => Popup, "search" => Search, "hint" => Hint, "update" => UpdateCard, _ => Preview }; on.Poke(float.Parse(z[1]), z[2][0] == 'b' ? on.H / on.S - float.Parse(z[2][1..]) : float.Parse(z[2]), cmd == "click" ? 1 : cmd == "right" ? 2 : 0); break;
             case "drag": var q = arg.Split(' '); Dock.PokeDrag(float.Parse(q[0]), float.Parse(q[1]), Dock.H / Dock.S - 45); break;
             case "look": foreach (var o in arg.Split(' ')) { if (o is "Light" or "Dark" or "Auto") Config.I.Appearance = o; else Config.I.IconStyle = o.Replace("Plain", "Default").Replace("Black", "Dark"); } Theme.Update(); RedrawAll(); break;
             case "seq": Seq(arg.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), 0); break;
@@ -237,7 +239,7 @@ public static class App
         set { using var k = Registry.CurrentUser.CreateSubKey(RunKey); if (value) k.SetValue("Flipside", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("Flipside", false); }
     }
     public static void Quit() { quit = true; N.SetEvent(Gpu.Wake); }
-    static void RestartSelf() { try { Cleanup(); N.DestroyWindow(host); Process.Start(new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true }); } catch (Exception e) { Log.Write("restart: " + e.Message); } quit = true; }
+    public static void Restart(string with = "") { try { Cleanup(); N.DestroyWindow(host); Process.Start(new ProcessStartInfo(Environment.ProcessPath, with) { UseShellExecute = true }); } catch (Exception e) { Log.Write("restart: " + e.Message); } quit = true; }
     static bool cleaned;
     static void Cleanup()
     {

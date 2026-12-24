@@ -73,7 +73,7 @@ public class MenuBar : Surface
         void T(string s, float x, float ww, int weight) { Text(s, x, .6f, ww, BarH - 1, 13.2f, sh, weight, 1); Text(s, x, -.4f, ww, BarH - 1, 13.2f, c, weight, 1); }
         void Pill(string id, float x, float ww) { at[id] = (x, ww); bool on = Hot == id || id == "logo" && D.Main && App.Hint is { Visible: true } || App.Popup.Visible && App.Popup.Owner == this && App.Popup.Tag == id || id == App.Control.Tag && App.Control.Visible && App.Control.D == D; if (on) Fill(x, 3, ww, BarH - 6, (BarH - 6) / 2, dark ? Black(.13f) : White(.20f)); }
 
-        float cx = 8; Pill("logo", cx, 32); Ring(cx + 16, 15, 7.2f, c, 1.5f); Ring(cx + 16, 15, 4.3f, new Color4(c.R, c.G, c.B, c.A * .45f), .8f); Dot(cx + 16, 15, 2, c); Menu("logo", cx, 32); cx += 34;
+        float cx = 8; Pill("logo", cx, 32); Image(Logo.Small, cx + 6, 5, 20, 20); Menu("logo", cx, 32); cx += 34;
         string app = Apps.ActiveName ?? "Desktop"; if (app.Length > 34) app = app[..33] + "…";
         foreach (var m in new[] { "app", "File", "Edit", "View", "Go", "Window" })
         { string s = m == "app" ? app : m; int wt = m == "app" ? 700 : 450; float tw = Measure(s, 13.2f, wt) + 20; Pill(m, cx, tw); T(s, cx, tw, wt); Menu(m, cx, tw); cx += tw; }
@@ -120,7 +120,7 @@ public class MenuBar : Surface
         switch (id)
         {
             case "logo":
-                return new() { new("About Flipside", () => App.OpenSettings("About")), new("Wallpapers…", () => App.OpenSettings("Wallpaper")), L, new("Settings…", () => App.OpenSettings("Appearance")), new("Windows Settings…", () => N.Open("ms-settings:")), new("Task Manager", () => N.Open("taskmgr.exe")), L,
+                return new() { new(Update.Now == Update.Step.Ready ? "Update Flipside…" : "About Flipside", () => App.OpenSettings("About")), new("Wallpapers…", () => App.OpenSettings("Wallpaper")), L, new("Settings…", () => App.OpenSettings("Appearance")), new("Windows Settings…", () => N.Open("ms-settings:")), new("Task Manager", () => N.Open("taskmgr.exe")), L,
                     new("Sleep", Actions.Sleep), new("Restart…", Actions.Restart), new("Shut Down…", Actions.ShutDown), L, new("Lock Screen", Actions.Lock, "Win+L"), L, new("Quit Flipside", App.Quit) };
             case "app":
                 var it = Apps.ActiveApp; return new() { new("New Window", () => { if (it != null) Apps.Start(it); }) { Off = it == null }, L, new("Hide " + Apps.ActiveName, () => { foreach (var q in it?.Wins.ToArray() ?? Array.Empty<IntPtr>()) N.ShowWindowAsync(q, 6); }) { Off = it == null }, new("Show Desktop", Actions.Desktop, "Win+D"), L, new("Quit " + Apps.ActiveName, () => { foreach (var q in it.Wins.ToArray()) N.PostMessage(q, 0x10, 0, 0); }) { Off = it == null } };
