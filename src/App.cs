@@ -233,7 +233,7 @@ public static class App
 
     // ---------- settings, start-up, leaving ----------
 
-    public static string Version => "1.03";
+    public static string Version => "1.04 beta";
     public static void OpenSettings(string page) => SettingsWindow.Open(page);
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public static bool AtLogin

@@ -85,7 +85,7 @@ public sealed class Welcome : Window
     void Go(int d) { if (ending || d > 0 && at == CountAt && Unanswered) return; if (leaving && d > 0) { Finish(); return; } if (at + d >= Pages.Length) { Finish(); return; } if (at + d < 0) return; at += d; Page(d); }
     void Finish()
     {
-        if (ending) return; ending = true; Config.I.Welcomed = true; Config.I.WelcomedFor = "1.0.3"; /* written out in full, because "1.03" would count as newer than 1.1 */ App.Welcoming = 0; Config.Changed(); K.Vanish(this, 260);
+        if (ending) return; ending = true; Config.I.Welcomed = true; Config.I.WelcomedFor = "1.0.4"; /* written out in full, because "1.04" would count as newer than 1.1 */ App.Welcoming = 0; Config.Changed(); K.Vanish(this, 260);
     }
     void Page(int way)
     {

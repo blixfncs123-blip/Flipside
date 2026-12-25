@@ -122,7 +122,7 @@ public sealed class Display
             try
             {
                 if (Main && !WinAnim.Want) Forget();
-                if (Paused && !OneShot) { Thread.Sleep(30); continue; }
+                if (Paused && !OneShot) { Thread.Sleep(60); continue; }
                 if (dup == null)
                 {
                     lock (Gpu.Lock) { using var o5 = Output.QueryInterface<IDXGIOutput5>(); dup = o5.DuplicateOutput1(Gpu.Dev, new[] { Format.B8G8R8A8_UNorm }); }
@@ -131,7 +131,7 @@ public sealed class Display
                 // Never wait for a new picture inside Windows' own call: it holds on to the graphics card's lock while it waits, and with
                 // the drawing thread holding ours the two can wait for each other for ever. So look, and if there's nothing, sleep a little.
                 SharpGen.Runtime.Result r; OutduplFrameInfo info; IDXGIResource res; lock (Gpu.Lock) r = dup.AcquireNextFrame(0, out info, out res);
-                if (r == Vortice.DXGI.ResultCode.WaitTimeout) { Thread.Sleep(Environment.TickCount64 - busyAt < 400 ? 5 : 12); continue; }
+                if (r == Vortice.DXGI.ResultCode.WaitTimeout) { long quiet = Environment.TickCount64 - busyAt; Thread.Sleep(quiet < 400 ? 5 : quiet < 1500 ? 12 : 24); /* the longer the screen has been still, the less often it looks */ continue; }
                 r.CheckError();
                 long t0 = busyAt = Environment.TickCount64; bool wall = Main && wallSoon, news = info.LastPresentTime != 0;
                 bool useful = first || OneShot;
@@ -165,7 +165,7 @@ public sealed class Display
                 }
                 else Gpu.Skipped++;
                 lock (Gpu.Lock) { res.Dispose(); dup.ReleaseFrame(); }
-                if (!useful) Thread.Sleep(33); // the next frame still brings everything that changed meanwhile, so nothing is missed
+                if (!useful) Thread.Sleep(50); // the next frame still brings everything that changed meanwhile, so nothing is missed
                 if (useful) { int left = 1000 / Math.Max(5, Gpu.Fps) - (int)(Environment.TickCount64 - t0); if (left > 0) Thread.Sleep(left); }
             }
             catch (Exception e)

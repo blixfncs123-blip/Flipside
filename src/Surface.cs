@@ -399,7 +399,9 @@ public static class Ui
     static readonly ConcurrentQueue<Action> q = new();
     static readonly List<(long at, int every, Action a)> timers = new();
     public static void Post(Action a) { q.Enqueue(a); N.SetEvent(Gpu.Wake); }
-    public static void Every(int ms, Action a) => timers.Add((Clock.Now + ms, ms, a));
+    /// <summary>Regular jobs share the same ticks, 50 ms apart, so the app wakes up once for several of them and sleeps in between.</summary>
+    static long Tick(long now, int ms) => ms < 100 ? now + ms : (now + ms + 25) / 50 * 50;
+    public static void Every(int ms, Action a) => timers.Add((Tick(Clock.Now, ms), ms, a));
     public static void After(int ms, Action a) { if (Environment.CurrentManagedThreadId == App.UiThread) timers.Add((Clock.Now + ms, 0, a)); else Post(() => After(ms, a)); }
     public static int Fired;
     static void Safe(Action a) { try { a(); } catch (Exception e) { Log.Write("ui " + e); } }
@@ -410,7 +412,7 @@ public static class Ui
         for (int i = 0; i < timers.Count; i++)
         {
             var t = timers[i];
-            if (t.at <= now) { Fired++; if (t.every > 0) timers[i] = (now + t.every, t.every, t.a); else timers.RemoveAt(i--); Safe(t.a); }
+            if (t.at <= now + 1) { Fired++; if (t.every > 0) timers[i] = (Tick(now, t.every), t.every, t.a); else timers.RemoveAt(i--); Safe(t.a); }
         }
         foreach (var t in timers) next = Math.Min(next, t.at);
         return (int)Math.Clamp(next - Clock.Now, 1, 1000);
