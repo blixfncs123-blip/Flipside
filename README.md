@@ -13,18 +13,6 @@ A glass desktop for Windows 11: a dock, a menu bar, search, a control centre, li
 
 Windows may say **"Windows protected your PC"**, because the app isn't signed with a paid certificate. Click **More info**, then **Run anyway**. If you'd rather not trust a download, you can [build it yourself](#build-it-yourself).
 
-### Try the 1.01 beta
-
-Want the new wallpapers early? Get [Flipside 1.01 beta](../../releases/tag/v1.01-beta). It's unfinished, so expect a bug or two. Version 1.0 stays the steady one.
-
-- **Twelve live wallpapers**, eleven of them new, and a switch to keep them still
-- **Smoother dock**, and app icons that fill their tiles
-- **Every monitor**: the dock and top bar can appear on all your screens
-- **Updates itself**: it tells you when a new version is out, and one click installs it
-- **Less memory**, and your apps open with every icon already loaded
-
-![The twelve live wallpapers in 1.01 beta](docs/wallpapers.png)
-
 To close it, click the circle at the top left and choose **Quit Flipside**. Your normal taskbar comes straight back.
 
 ## System requirements
@@ -34,11 +22,11 @@ To close it, click the circle at the top left and choose **Quit Flipside**. Your
 | **Windows** | Windows 11, 64-bit. Windows 10 isn't supported |
 | **Processor** | 64-bit Intel or AMD. ARM PCs haven't been tested |
 | **Graphics** | Any card or built-in graphics with DirectX 11 |
-| **Memory** | Uses about 200 to 500 MB. 8 GB or more in the PC is recommended |
-| **Storage** | About 100 MB, or 200 MB for the beta |
+| **Memory** | Uses about 200 to 300 MB. 8 GB or more in the PC is recommended |
+| **Storage** | About 200 MB |
 | **Also needed** | Nothing. No installer, no .NET download and no admin rights |
 
-So far it has only been tested on one gaming PC with an NVIDIA card. On an older PC or a laptop, live wallpapers will use the most power, so leave them off if it struggles. In the 1.01 beta you can also switch their motion off.
+So far it has only been tested on one gaming PC with an NVIDIA card. On an older PC or a laptop, live wallpapers will use the most power, so switch their motion off, or leave them off, if it struggles.
 
 [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) is optional. You only need it to pick wallpapers from your own library.
 
@@ -47,23 +35,28 @@ So far it has only been tested on one gaming PC with an NVIDIA card. On an older
 - **Dock** with icons that grow under the mouse, live window previews and drag to reorder
 - **Search**: tap the Windows key (or Alt+Space), type, press Enter. Finds apps, settings, files, clipboard history and does web searches
 - **Control centre**: Bluetooth, Wi-Fi, volume, brightness, media, light and dark mode
+- **Updates**: Flipside tells you when a new version is out, and one click installs it
 - **Window buttons** in red, yellow and green on other apps' windows
 - **Window animations**: windows grow out of the dock and pour back into it
-- **Live wallpapers**: six built in (twelve in the beta), or loop your own videos. If you have Wallpaper Engine, pick from your library there too
+- **Live wallpapers**: twelve built in, with a switch to keep them still, or loop your own videos. If you have Wallpaper Engine, pick from your library there too
 - **Icon styles**: normal, dark, clear glass or tinted in your colour
 
 ![Control centre and window previews](docs/more.png)
+
+![The twelve built-in live wallpapers](docs/wallpapers.png)
 
 Every part can be switched off in Flipside's settings (circle at the top left, then **Settings**).
 
 ## Good to know
 
-- The dock, bar and window animations live on your **main screen**. In the 1.01 beta, the dock and bar can be on every screen.
+- The dock and top bar appear on **every monitor**, or just the main one if you prefer. Window animations are on your main screen.
 - Live wallpapers play without sound on every screen, and pause when a window or game covers the screen. They never change the wallpaper set in Windows.
 - Some apps draw their own window buttons and keep them.
 - Flipside doesn't load anything into other programs, and it hides for full-screen games. It hasn't been tested with every game or anti-cheat, so quit it first if you're worried.
 - It hides the Windows taskbar while it runs and puts it back when it closes, even after a crash.
-- Settings and a small log are kept in `%LOCALAPPDATA%\Flipside`. Web searches just open in your browser. If you send a complaint from Settings, under About, I get the words you write, your Flipside version and your Windows version. Nothing else is saved. The beta also asks GitHub once a day which version is newest. It sends nothing about you, and you can switch it off in Settings, under About.
+- Settings and a small log are kept in `%LOCALAPPDATA%\Flipside`. Web searches just open in your browser. Once a day it asks GitHub which version is newest. That sends nothing about you, and you can switch it off in Settings, under About.
+- While it's on, Flipside tells me every ten minutes that one more copy is running: a random code that changes each time it starts, and its version. That's how I know how many people use it. It doesn't say who you are, your internet address isn't saved, and you can switch it off in Settings, under About (**Count me**).
+- If you send a complaint from Settings, under About, I get the words you write, your Flipside version and your Windows version. Nothing else is saved.
 
 ## Remove it
 

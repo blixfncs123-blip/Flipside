@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.Win32;
 using Vortice.Mathematics;
 
@@ -23,8 +23,14 @@ public class Config
     public bool HideTaskbar { get; set; } = true;
     public bool HideAllTaskbars { get; set; } = false;
     public bool MenuBar { get; set; } = true;
+    public bool DockOn { get; set; } = true;
+    public bool AllScreens { get; set; } = true;              // the dock and bar on every monitor, not just the main one
     public bool TrayIcons { get; set; } = true;
     public bool TrayOpen { get; set; } = false;
+    public bool WallpaperMotion { get; set; } = true;         // off: Flipside's own wallpapers and videos stay still
+    public int WallpaperTip { get; set; } = 3;                // how many more times to point out the wallpapers, 0 once they've been looked at
+    public bool LookForUpdates { get; set; } = true;          // ask GitHub once a day if there is a newer version
+    public long UpdateLater { get; set; }                     // don't bring up a new version again before this time
     public bool Seconds { get; set; } = false;
     public bool Clock24 { get; set; } = true;
     public string SearchKey { get; set; } = "Alt+Space";
@@ -34,8 +40,9 @@ public class Config
     public string WebSearch { get; set; } = "https://www.google.com/search?q=";
     public bool SearchFiles { get; set; } = true;
     public bool SearchClipboard { get; set; } = true;
+    public bool CountMe { get; set; } = true;                // tell the maker that one more copy is on
     public bool ShowInScreenshots { get; set; } = false;
-    public string Wallpaper { get; set; } = "";               // "" the normal one, "own:snow", or "video:C:\\clip.mp4"
+    public string Wallpaper { get; set; } = "";               // "" the normal one, "own:silk", or "video:C:\\clip.mp4"
     public List<string> Videos { get; set; } = new();
     public List<string> HiddenControls { get; set; } = new();
     public List<Pin> Pins { get; set; } = null;
@@ -52,14 +59,13 @@ public class Config
     public static Config I = Load();
     static Config Load()
     {
-        try { if (File.Exists(PathName)) return JsonSerializer.Deserialize<Config>(File.ReadAllText(PathName)) ?? new(); }
+        try { if (File.Exists(PathName)) { var c = JsonSerializer.Deserialize<Config>(File.ReadAllText(PathName)) ?? new(); c.Wallpaper = Live.Renamed(c.Wallpaper); return c; } }
         catch (Exception e) { Log.Write("config unreadable, using defaults: " + e.Message); try { File.Copy(PathName, PathName + ".bad", true); } catch { } }
         return new();
     }
     static readonly object L = new();
     public static void Save()
     {
-        if (Film.On) return;
         lock (L) try { var t = PathName + ".tmp"; File.WriteAllText(t, JsonSerializer.Serialize(I, Opt)); File.Move(t, PathName, true); }
             catch (Exception e) { Log.Write("config save: " + e.Message); }
     }

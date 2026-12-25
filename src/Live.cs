@@ -25,8 +25,14 @@ public static class Live
 {
     public static readonly (string id, string name, float look)[] Own =
     {
-        ("silk", "Silk", 6), ("snow", "First snow", 14), ("aurora", "Northern lights", 21), ("space", "Deep space", 30), ("sea", "Evening sea", 9), ("rain", "Rainy window", 17),
+        ("silk", "Silk", 6), ("tide", "Tide", 9), ("dunes", "Dunes", 9), ("fern", "Fern", 12), ("petals", "Petals", 14), ("graphite", "Graphite", 6),
+        ("paper", "Cut paper", 8), ("marble", "Marbled ink", 20), ("retro", "Retro print", 10),
+        ("blackhole", "Black hole", 40), ("galaxy", "Galaxy", 12), ("eclipse", "Eclipse", 25),
     };
+    /// <summary>The scenes from 1.0 were replaced, so anyone still using one gets the new one that suits it best.</summary>
+    public static string Renamed(string w) => w switch { "own:snow" => "own:dunes", "own:aurora" => "own:fern", "own:space" => "own:galaxy", "own:sea" or "own:halo" or "own:prism" => "own:retro", "own:ribbon" => "own:marble", "own:warp" => "own:eclipse", "own:rain" => "own:graphite", _ => w };
+    /// <summary>These get a row of their own in the picker.</summary>
+    public static readonly HashSet<string> Space = new() { "blackhole", "galaxy", "eclipse" }; public static readonly HashSet<string> Handmade = new() { "paper", "marble", "retro" };
     /// <summary>Why the last choice didn't play, or null.</summary>
     public static volatile string Problem; public static volatile bool Playing;
 
@@ -35,7 +41,7 @@ public static class Live
     /// <summary>Shows what the settings say. Safe to call from any thread, any number of times.</summary>
     public static void Apply()
     {
-        if (Film.On) return; Problem = null; version++; kick.Set();
+        Problem = null; version++; kick.Set();
         if (string.IsNullOrEmpty(Config.I.Wallpaper)) { if (quietedWE) { quietedWE = false; Steam("play"); } return; }
         if (!quietedWE && SteamRunning) { quietedWE = true; Steam("stop"); }   // two moving wallpapers at once would only waste power
         if (thread == null) { stop = false; thread = new Thread(Loop) { IsBackground = true, Name = "wallpaper", Priority = ThreadPriority.BelowNormal }; thread.SetApartmentState(ApartmentState.MTA); thread.Start(); }
@@ -154,7 +160,7 @@ public static class Live
     [StructLayout(LayoutKind.Sequential)] struct CB { public Vector4 A, B; } // seconds, shape of the screen, width, height | fade, video width, video height, -
     static void Loop()
     {
-        int seen = -1; ID3D11PixelShader ps = null; Movie film = null; double clock = 0, shown = 0; long last = Stopwatch.GetTimestamp(), look = 0; string now = null; var wc = new WNDCLASSEX { cbSize = Marshal.SizeOf<WNDCLASSEX>(), lpfnWndProc = Marshal.GetFunctionPointerForDelegate(proc), hInstance = N.GetModuleHandle(null), lpszClassName = Cls }; N.RegisterClassEx(ref wc);
+        int seen = -1; ID3D11PixelShader ps = null; Movie film = null; double clock = 0, shown = 0, speed = 1; bool woke = false; long last = Stopwatch.GetTimestamp(), look = 0; string now = null; var wc = new WNDCLASSEX { cbSize = Marshal.SizeOf<WNDCLASSEX>(), lpfnWndProc = Marshal.GetFunctionPointerForDelegate(proc), hInstance = N.GetModuleHandle(null), lpszClassName = Cls }; N.RegisterClassEx(ref wc);
         void Clear() { film?.Dispose(); film = null; ps?.Dispose(); ps = null; DropWindows(); now = null; Playing = false; }
         while (!stop)
         {
@@ -163,13 +169,13 @@ public static class Live
                 while (N.PeekMessage(out var m, 0, 0, 0, 1)) { N.TranslateMessage(ref m); N.DispatchMessage(ref m); }
                 if (seen != version)
                 {
-                    seen = version; var want = Config.I.Wallpaper ?? "";
+                    seen = version; look = 0; var want = Config.I.Wallpaper ?? "";
                     if (want != now)
                     {
                         Clear(); if (want.Length == 0) continue; if (dev == null) Device();
                         if (want.StartsWith("video:")) { film = new Movie(want[6..]); ps = dev.CreatePixelShader(Gpu.Shader("play", "ps_5_0", Art)); }
                         else { var id = want.Replace("own:", ""); if (!Own.Any(x => x.id == id)) throw new Exception("no wallpaper called " + id); ps = dev.CreatePixelShader(Gpu.Shader(id, "ps_5_0", Art)); }
-                        MakeWindows(film != null); now = want; shown = 0; clock = 5; look = 0; bool open = false; Log.Write("wallpaper " + (film != null ? "video" : want) + $" on {screens.Count} screens"); _ = open; first = true;
+                        MakeWindows(film != null); now = want; shown = 0; clock = 5; foreach (var o in Own) if ("own:" + o.id == want) clock = o.look; speed = Config.I.WallpaperMotion ? 1 : 0; bool open = false; Log.Write("wallpaper " + (film != null ? "video" : want) + $" on {screens.Count} screens"); _ = open; first = true;
                     }
                 }
                 if (now == null) { kick.WaitOne(1000); continue; }
@@ -177,16 +183,18 @@ public static class Live
                 if (t > look)
                 {
                     look = t + 500; if (!N.IsWindow(parent) || screens.Any(s => !N.IsWindow(s.H))) { Log.Write("desktop restarted, putting the wallpaper back"); DropWindows(); Thread.Sleep(1500); MakeWindows(film != null); first = true; }
-                    bool save = Saving(); foreach (var s in screens) s.Hidden = save || Buried(s.R); bool any = screens.Any(s => !s.Hidden); film?.Run(any); Playing = any;
+                    bool save = Saving(); foreach (var s in screens) { bool was = s.Hidden; s.Hidden = save || Buried(s.R); woke |= was && !s.Hidden; } bool any = screens.Any(s => !s.Hidden); film?.Run(any && (Config.I.WallpaperMotion || shown < 1)); Playing = any;
                 }
                 if (film?.Failed != null) { Problem = film.Failed; Log.Write("wallpaper video: " + film.Failed); Clear(); if (quietedWE) { quietedWE = false; Steam("play"); } continue; }
                 long n0 = Stopwatch.GetTimestamp(); double dt = Math.Min(.1, (n0 - last) / (double)Stopwatch.Frequency); last = n0;
                 if (!first && screens.All(s => s.Hidden)) { kick.WaitOne(250); continue; }
-                clock += dt; bool fresh = film == null || film.Next(); if (film != null && !film.Ready) { kick.WaitOne(15); continue; }
-                if (fresh || first)
+                // motion switched off: it glides to a stop, and after that nothing is drawn at all. A video shows its first second, so it doesn't stop on a black picture
+                bool move = Config.I.WallpaperMotion; speed = move ? Math.Min(1, speed + dt) : Math.Max(0, speed - dt); if (!move && !first && !woke && (film != null ? shown >= 1 : speed <= 0)) { kick.WaitOne(500); continue; }
+                clock += dt * speed * speed * (3 - 2 * speed); bool fresh = film == null || film.Next(); if (film != null && !film.Ready) { kick.WaitOne(15); continue; }
+                if (fresh || first || woke)
                 {
                     shown += dt; foreach (var s in screens) if (!s.Hidden || first) Draw(s, ps, film, (float)clock, 1);
-                    if (first) { first = false; ShowWindows(); }
+                    woke = false; if (first) { first = false; ShowWindows(); }
                 }
                 int left = (film == null ? 33 : 12) - (int)((Stopwatch.GetTimestamp() - n0) * 1000 / Stopwatch.Frequency); if (left > 0) kick.WaitOne(left);
             }
@@ -202,7 +210,7 @@ public static class Live
     {
         D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport, new[] { FeatureLevel.Level_11_0 }, out dev, out ctx).CheckError(); using (var mt = ctx.QueryInterface<ID3D11Multithread>()) mt.SetMultithreadProtected(true);
         using (var d = dev.QueryInterface<IDXGIDevice1>()) { d.SetMaximumFrameLatency(1); using var a = d.GetAdapter(); fac = a.GetParent<IDXGIFactory2>(); }
-        vs = dev.CreateVertexShader(Gpu.Shader("full", "vs_5_0", Art)); cb = dev.CreateBuffer((uint)Marshal.SizeOf<CB>(), BindFlags.ConstantBuffer);
+        vs = dev.CreateVertexShader(Gpu.Shader("wallVs", "vs_5_0", Art)); cb = dev.CreateBuffer((uint)Marshal.SizeOf<CB>(), BindFlags.ConstantBuffer);
         samp = dev.CreateSamplerState(new SamplerDescription { Filter = Filter.MinMagMipLinear, AddressU = TextureAddressMode.Clamp, AddressV = TextureAddressMode.Clamp, AddressW = TextureAddressMode.Clamp, MaxLOD = float.MaxValue, MaxAnisotropy = 1 });
     }
     static void DropDevice() { samp?.Dispose(); cb?.Dispose(); vs?.Dispose(); fac?.Dispose(); ctx?.Dispose(); dev?.Dispose(); dev = null; ctx = null; }
@@ -220,13 +228,13 @@ public static class Live
     }
 
     /// <summary>A still of one of the built-in wallpapers, for the picker.</summary>
-    public static BitmapSource Still(string id, int w, int h)
+    public static BitmapSource Still(string id, int w, int h, float later = 0)
     {
         lock (Gpu.Lock)
         {
-            using var v = Gpu.Dev.CreateVertexShader(Gpu.Shader("full", "vs_5_0", Art)); using var p = Gpu.Dev.CreatePixelShader(Gpu.Shader(id, "ps_5_0", Art)); using var b = Gpu.Dev.CreateBuffer((uint)Marshal.SizeOf<CB>(), BindFlags.ConstantBuffer);
+            using var v = Gpu.Dev.CreateVertexShader(Gpu.Shader("wallVs", "vs_5_0", Art)); using var p = Gpu.Dev.CreatePixelShader(Gpu.Shader(id, "ps_5_0", Art)); using var b = Gpu.Dev.CreateBuffer((uint)Marshal.SizeOf<CB>(), BindFlags.ConstantBuffer);
             using var t = Gpu.Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.RenderTarget)); using var r = Gpu.Dev.CreateRenderTargetView(t);
-            Paint(Gpu.Ctx, r, w, h, v, p, b, null, null, new CB { A = new(Own.First(x => x.id == id).look, w / (float)h, w, h), B = new(1, 1, 1, 0) }); var px = Gpu.ReadBack(t, w, h); for (int i = 3; i < px.Length; i += 4) px[i] = 255;
+            Paint(Gpu.Ctx, r, w, h, v, p, b, null, null, new CB { A = new(Own.First(x => x.id == id).look + later, w / (float)h, w, h), B = new(1, 1, 1, 0) }); var px = Gpu.ReadBack(t, w, h); for (int i = 3; i < px.Length; i += 4) px[i] = 255;
             var s = BitmapSource.Create(w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, w * 4); s.Freeze(); return s;
         }
     }
@@ -265,7 +273,7 @@ public static class Live
     const string Art = @"
 cbuffer W:register(b1){ float4 wa,wb; };
 struct Q{ float4 pos:SV_Position; float2 uv:TEXCOORD0; };
-Q full(uint id:SV_VertexID){ Q o; o.uv=float2(id&1,id>>1); o.pos=float4(o.uv.x*2-1,1-o.uv.y*2,0,1); return o; }
+Q wallVs(uint id:SV_VertexID){ Q o; o.uv=float2(id&1,id>>1); o.pos=float4(o.uv.x*2-1,1-o.uv.y*2,0,1); return o; }
 float h1(float n){ return frac(sin(n*127.1)*43758.5453); }
 float h2(float2 p){ p=frac(p*float2(123.34,456.21)); p+=dot(p,p+45.32); return frac(p.x*p.y); }
 float2 h22(float2 p){ float n=h2(p); return float2(n,h2(p+n+7.3)); }
@@ -273,8 +281,6 @@ float vn(float2 p){ float2 i=floor(p),f=frac(p); f=f*f*(3-2*f); return lerp(lerp
 float fbm(float2 p){ float a=.5,s=0; [unroll] for(int i=0;i<5;i++){ s+=a*vn(p); p=float2(p.x*1.6-p.y*1.2,p.x*1.2+p.y*1.6)+3.1; a*=.5; } return s; }
 float4 fin(float3 c,float2 px){ return float4(saturate(c*wb.x+(noise(px)-.5)/180.0),1); }
 float2 mid(Q i){ return (i.uv-.5)*float2(wa.y,1); }  // y down, height 1
-float stars(float2 p,float n,float t){ float2 g=p*n,c=floor(g),f=frac(g)-.5; float2 r=h22(c); float d=length(f-(r-.5)*.8); float b=h2(c+3.7); return step(.80,b)*smoothstep(.09,0,d)*(.45+.55*sin(t*(.6+r.x*1.8)+r.y*40))*(b-.8)*5; }
-
 float3 pal(float t){ t=saturate(t)*4; float3 a=float3(.07,.035,.19),b=float3(.27,.07,.50),c=float3(.78,.13,.50),d=float3(1,.38,.30),e=float3(1,.70,.36);
   return t<1?lerp(a,b,t):t<2?lerp(b,c,t-1):t<3?lerp(c,d,t-2):lerp(d,e,t-3); }
 float4 silk(Q i):SV_Target{
@@ -288,61 +294,150 @@ float4 silk(Q i):SV_Target{
   return fin(col,i.pos.xy);
 }
 
-float ridge(float x,float s,float f){ return fbm(float2(x*f+s,s))*.62+abs(sin(x*f*.9+s))*.16; }
-float pines(float2 p,float base,float s,float n,float hh){
-  float a=0; [unroll] for(int k=-1;k<=1;k++){ float g=floor(p.x*n)+k; float r=h1(g+s); float x=(g+.5+(r-.5)*.7)/n; float H=hh*(.55+.7*h1(g*1.7+s)); float y=(base-p.y)/H; if(y>0&&y<1){ float saw=.55+.45*frac(-y*7); float w=H*.22*(1-y)*saw; a=max(a,smoothstep(w+1.5/wa.w,w,abs(p.x-x))); } }
-  return max(a,smoothstep(-1/wa.w,1/wa.w,p.y-base-.004*sin(p.x*9+s)));
-}
-float4 snow(Q i):SV_Target{
-  float2 p=mid(i); float t=wa.x; float y=i.uv.y; float3 c=lerp(float3(.035,.055,.13),float3(.30,.33,.50),pow(saturate(y*1.25),1.5)); c+=float3(.55,.36,.42)*exp(-abs(y-.62)*7)*.42;
-  float2 m=p-float2(.38,-.27); float d=length(m); c+=float3(.75,.80,1)*(smoothstep(.052,.048,d)*(.86-.18*fbm(m*22+4))+.18*exp(-d*7)); c+=stars(p,26,t)*saturate(.55-y)*1.5;
-  float f1=.02-ridge(p.x,3.1,1.1)*.34+.10; c=lerp(c,lerp(float3(.44,.47,.66),float3(.62,.62,.78),saturate(.5+(fbm(p*9+float2(p.y*7,0))-.5)*2.4)),smoothstep(0,2/wa.w,p.y-f1)*.62);
-  float f2=.17-ridge(p.x,8.7,1.7)*.27+.06; float3 n2=lerp(float3(.20,.24,.42),float3(.42,.45,.64),saturate((fbm(p*13+2)-.35)*1.9)); c=lerp(c,n2,smoothstep(0,2/wa.w,p.y-f2)); c=lerp(c,float3(.40,.42,.60),smoothstep(.02,.26,p.y)*.45);
-  float b1=.265+.018*sin(p.x*3.1+1); c=lerp(c,lerp(float3(.13,.17,.31),float3(.36,.40,.58),saturate((p.y-b1)*9)),pines(p,b1,2,30,.085));
-  float b2=.345+.022*sin(p.x*2.3+4); c=lerp(c,lerp(float3(.055,.08,.17),float3(.50,.54,.72),saturate((p.y-b2)*8+step(b2,p.y)*.35)),pines(p,b2,9,15,.17));
-  [loop] for(int k=0;k<6;k++){ float z=1-k*.13; float n=7+k*4.5; float2 g=p*n; g.y-=t*(.95-k*.02); g.x+=sin(t*.35+k*1.7+p.y*2.2)*.42+t*.10; float2 id=floor(g),f=frac(g)-.5; float2 r=h22(id+k*17); f-=(r-.5)*.62; float rr=.030+.055*r.y; float soft=k==0?.10:.035; c+=step(.42,h2(id+k*5.1))*smoothstep(rr+soft,rr*.3,length(f))*(k==0?.30:.62*z+.12); }
-  return fin(c,i.pos.xy);
+float3 ramp(float t,float3 a,float3 b,float3 c,float3 d,float3 e){ float4 x=saturate(t)*4-float4(0,1,2,3); float y=saturate(t)*4-4; float4 w=exp(-x*x*1.7); float v=exp(-y*y*1.7); return (a*w.x+b*w.y+c*w.z+d*w.w+e*v)/(dot(w,1)+v); }
+float2 turn(float2 p,float a){ float s=sin(a),c=cos(a); return float2(p.x*c-p.y*s,p.x*s+p.y*c); }
+float edge(float d){ return saturate(d*wa.w*.8+.5); }
+
+// long blue swells
+float3 cTide(float t){ return ramp(t,float3(.01,.03,.14),float3(.02,.16,.50),float3(.03,.45,.86),float3(.28,.80,.95),float3(.86,.98,.98)); }
+float4 tide(Q i):SV_Target{
+  float2 p=mid(i),q=turn(p,.22); float t=wa.x; float3 col=cTide(.03+.16*(q.x+.6));
+  [loop] for(int k=0;k<7;k++){
+    float w=1.25+.21*k,a=.150-.010*k,ph=k*2.35+t*.20,w2=2.9+k*.3,ph2=k*1.3-t*.15; float c=-.66+k*.215+a*sin(q.x*w+ph)+.032*sin(q.x*w2+ph2);
+    float sl=a*w*cos(q.x*w+ph)+.032*w2*cos(q.x*w2+ph2); float d=(q.y-c)/sqrt(1+sl*sl); float aa=edge(d); col*=1-.55*exp(-max(-d,0)*13)*(1-aa);
+    float u=.10+k*.095+q.x*.16+sl*.55; float3 b=cTide(u)*(.20+.85*exp(-max(d,0)*3.6))+cTide(u+.30)*exp(-max(d,0)*26)*.30+cTide(u+.5)*exp(-max(d,0)*150)*.35; col=lerp(col,b,aa);
+  }
+  return fin(col,i.pos.xy);
 }
 
-float4 aurora(Q i):SV_Target{
-  float2 p=mid(i); float t=wa.x; float hor=.27; float2 q=p; bool w=p.y>hor; if(w){ q.y=hor-(p.y-hor)*2.9; q.x+=(vn(float2(p.x*14,p.y*90-t*.9))-.5)*.030*(1+(p.y-hor)*5); }
-  float y=q.y+.5; float3 c=lerp(float3(.006,.012,.045),float3(.02,.075,.12),saturate(y*1.2)); c+=(stars(q,30,t)+stars(q+4,17,t*.8))*float3(.85,.92,1)*saturate(1.1-y);
-  [loop] for(int k=0;k<34;k++){ float s=k/34.0; float yy=-.30+s*.02; float x=q.x*(1.15+.25*s)+.22*s; float cur=fbm(float2(x*1.35+t*.030+s*.42,t*.036+s*.25)); float line0=.10-cur*.62+s*.17; float h=(line0-q.y); float ray=.55+.45*vn(float2(x*34+cur*9,t*.32+s*3)); float g=smoothstep(-.012,.022,h)*exp(-max(h,0)*(6.4-2.6*ray))*ray; float3 col=lerp(float3(.10,.95,.52),float3(.42,.20,.92),saturate(h*2.7)); col=lerp(col,float3(.10,.72,.88),s*.35); c+=col*g*.052*(1-s*.45)*smoothstep(.18,.55,vn(float2(x*1.1-t*.045,s+t*.02))+.10); }
-  float m1=hor-ridge(q.x,5.2,1.3)*.17+.028; c=lerp(c,float3(.010,.020,.042),smoothstep(0,2/wa.w,q.y-m1)); if(w){ c*=.70; c+=float3(.01,.03,.045); c*=.92+.16*vn(float2(p.x*7,p.y*70-t*.7)); } c+=float3(.10,.42,.34)*exp(-abs(p.y-hor)*70)*.13;
-  float b=.452+.010*sin(p.x*4)+.20*smoothstep(.62,.16,abs(p.x+.06)/wa.y*1.78); c=lerp(c,float3(.003,.007,.014),pines(p,b,4,11,.26));
-  return fin(c,i.pos.xy);
+float grainy(float2 px){ return h2(floor(px)+.5)+h2(floor(px*.5)+7.5)*.6-.8; }
+float4 mat(float3 c,float2 px,float g){ float l=dot(c,float3(.3,.6,.1)); c+=grainy(px)*g*(.35+l*(1-l)*2.6); return float4(saturate(c*wb.x),1); }
+float fibre(float2 p){ return (vn(p*float2(310,96)+3)+vn(p*float2(88,340)+9)-1)*.5+(fbm(p*34)-.48)*.7; }
+
+// little worn spots, round and uneven, where the ink has come off
+float worn(float2 p,float n,float much){ float s=0; [unroll] for(int k=0;k<2;k++){ float2 g=turn(p,k*.7+.3)*n*(1+k*.8)+.25*float2(vn(p*n*2.3),vn(p*n*2.3+5)),c=floor(g),f=frac(g)-.5; float2 q=h22(c+k*13); float R=.06+.26*q.x*q.x; s=max(s,smoothstep(R,R*.65,length((f-(q-.5)*.5)*float2(1,1+q.y)))*step(1-much,h2(c+k*7+2))); } return s; }
+
+// a fan of see-through petals
+float3 cPetal(float t){ return ramp(t,float3(.24,.07,.16),float3(.55,.15,.22),float3(.79,.33,.27),float3(.90,.58,.41),float3(.96,.83,.69)); }
+float4 petals(Q i):SV_Target{
+  float2 p=mid(i); float t=wa.x; float2 o=float2(0,.74); float3 col=lerp(float3(.085,.055,.080),float3(.30,.13,.17),saturate(1.35-length(p-o)));
+  [loop] for(int n=0;n<15;n++){
+    int m=n/2; float side=(n&1)?1:-1; float a=n==14?0:side*(1.60-m*.222); a+=.040*sin(t*.23+n*1.7); float len=1.20+.05*sin(t*.19+n*2.1)-.06*abs(a); float2 q=turn(p-o,-a); float y=-q.y/len; if(y<.002||y>1.2) continue;
+    float w2=.110*pow(y,1.4)*(1-y),g2=.110*(1.4*pow(y,.4)*(1-y)-pow(y,1.4))/len; float d=(w2-q.x*q.x)/max(length(float2(2*q.x,g2)),.004); float aa=edge(d); float across=clamp(q.x/sqrt(max(w2,.0004)),-1,1);
+    col*=1-.36*exp(-max(-d,0)*24)*(1-aa)*smoothstep(0,.15,y);
+    y=min(y,1); float3 b=cPetal(.02+y*.86-.10*abs(a)+.07*across)*(.42+.62*y)*(.90-.20*across*side); b+=cPetal(.45+y*.5)*exp(-max(d,0)*15)*.17; b*=.94+.12*vn(float2(across*17+n*5,y*2.2)); col=lerp(col,b,aa*.97);
+  }
+  return mat(col,i.pos.xy,.030);
 }
 
-float4 space(Q i):SV_Target{
-  float2 p=mid(i); float t=wa.x*.5; float2 d=float2(t*.0045,t*.0018); float2 q=p*1.35+d; float2 w=float2(fbm(q*1.5+t*.010),fbm(q*1.5+5.2-t*.008)); float n=fbm(q*1.9+w*1.7); float n2=fbm(q*3.4-w*1.3+9);
-  float3 c=float3(.008,.008,.026); float band=exp(-pow(abs(p.y+p.x*.42-.02+(w.x-.5)*.45),2)*7); c+=float3(.36,.10,.56)*pow(n,2.3)*1.45*(.25+band); c+=float3(.08,.32,.66)*pow(n2,2.6)*1.35*(.22+band*.8); c+=float3(1,.42,.34)*pow(saturate(n*n2*2.5-.30),2)*band*1.5; c*=1-.62*smoothstep(.50,.74,fbm(q*2.7+w*2.4+20))*band;
-  c+=stars(p+d*1.2,64,t)*.55*float3(.8,.86,1); c+=stars(p+d*2.4+3,34,t)*float3(1,.93,.86)*.9; c+=stars(p+d*4+9,15,t*1.2)*float3(.88,.94,1)*1.25;
-  float2 o=p-float2(-.50,.21); float R=.205; float r=length(o); float3 L=normalize(float3(.72,-.55,.42)); float2 e=float2(o.x*.94+o.y*.34,-o.x*.34+o.y*.94); float ring=length(float2(e.x,e.y*4.6)); float rb=smoothstep(.275,.285,ring)*smoothstep(.42,.40,ring)*(.45+.55*vn(float2(ring*85,2)))*(1-.8*smoothstep(.006,.0,abs(ring-.352)));
-  float3 rc=float3(.86,.68,.60)*rb*.62; bool front=e.y>0; if(!front) c=lerp(c,rc,rb*.75); if(r<R+.004){ float z=sqrt(max(R*R-r*r,0)); float3 N=float3(o,z)/R; float lit=saturate(dot(N,L)); float bands=fbm(float2(e.y*17+fbm(e*9+t*.01)*1.1,3)); float3 s=lerp(float3(.52,.24,.42),float3(1,.70,.50),bands)*(lit*1.1+.015)+float3(.42,.36,.95)*pow(1-N.z,3)*(.12+lit)*.8; c=lerp(c,s,smoothstep(R+.0015,R-.0015,r)); } c+=float3(.45,.35,.95)*exp(-max(r-R,0)*34)*.22*saturate(dot(normalize(float3(o,.05)),L)+.35)*step(R,r); if(front) c=lerp(c,rc,rb*.75);
-  float ph=frac(wa.x/11); float sd=floor(wa.x/11); float2 a=float2((h1(sd)-.3)*wa.y*.8,-.42+h1(sd+9)*.3); float2 v=normalize(float2(-1,.42)); float2 k=p-a-v*ph*8; float al=dot(k,v); float ac=abs(dot(k,float2(-v.y,v.x))); c+=smoothstep(.0022,0,ac)*step(al,0)*exp(al*9)*step(ph,.16)*.9;
-  return fin(c,i.pos.xy);
+// soft and light, for people who like a bright desktop
+float3 cDune(float t){ return ramp(t,float3(.66,.76,1),float3(.95,.76,.97),float3(1,.74,.78),float3(1,.84,.68),float3(1,.96,.88)); }
+float4 dunes(Q i):SV_Target{
+  float2 p=mid(i),q=turn(p,-.16); float t=wa.x; float3 col=lerp(float3(.70,.79,.97),float3(.99,.90,.90),saturate(p.y+.62+.15*p.x));
+  [loop] for(int k=0;k<7;k++){
+    float w=1.5+.17*k,ph=k*2.05+t*.17,ph2=k*3.1-t*.13; float c=-.38+k*.155+.105*sin(q.x*w+ph)+.030*sin(q.x*3.4+ph2); float sl=.105*w*cos(q.x*w+ph)+.102*cos(q.x*3.4+ph2);
+    float d=(q.y-c)/sqrt(1+sl*sl); float aa=edge(d); col*=1-float3(.26,.25,.13)*exp(-max(-d,0)*11)*(1-aa);
+    float3 b=cDune(.10+k*.115-q.x*.20-sl*.9); b*=lerp(float3(.90,.85,.97),1.04,exp(-max(d,0)*4.6)); b+=exp(-max(d,0)*42)*.12; col=lerp(col,b,aa);
+  }
+  return fin(col,i.pos.xy);
 }
 
-float4 sea(Q i):SV_Target{
-  float2 p=mid(i); float t=wa.x; float hor=.09; float2 sun=float2(.16,.005); float y=p.y+.5; float3 hi=float3(.13,.12,.34),md=float3(.86,.36,.42),lo=float3(1,.72,.42); float3 sky=y<.36?lerp(hi,md,smoothstep(0,.36,y)):lerp(md,lo,smoothstep(.36,.59,y));
-  float2 cq=float2(p.x*1.1+t*.006,p.y*4.2); float cl=smoothstep(.46,.78,fbm(cq*1.7+fbm(cq*2+t*.004)*.9)); float3 c=lerp(sky,lerp(float3(.42,.20,.42),float3(1,.62,.48),saturate(y*1.55)),cl*.72*saturate(1.35-y*1.4)); float d=length(p-sun); c+=float3(1,.66,.36)*exp(-d*4.4)*.46; c=lerp(c,float3(1,.93,.76),smoothstep(.066,.062,d));
-  float is0=hor-saturate(fbm(float2(p.x*5+2,1))*.12-.030-abs(p.x+.52)*.13); c=lerp(c,float3(.30,.17,.34),smoothstep(0,.002,p.y-is0)*step(p.y,hor));
-  if(p.y>hor){ float z=(p.y-hor); float dep=.05/(z+.012); float2 g=float2(p.x*dep*9,dep*15); float wv=fbm(float2(g.x*.55+t*.10,g.y+t*.42))+.5*fbm(float2(g.x*1.3-t*.13,g.y*2.1+t*.62)); float sl=wv-.75; float ry=saturate(.57-z*1.15+sl*.30); float3 rf=ry<.36?lerp(hi,md,smoothstep(0,.36,ry)):lerp(md,lo,smoothstep(.36,.59,ry)); c=rf*(.60+.18*sl)*lerp(1,.40,saturate(z*2.1)); float wd=.050+z*.42; float gl=exp(-pow((p.x-sun.x)/wd,2)); float sp=smoothstep(.13,.42,sl+.10*gl)*gl; c+=float3(1,.72,.42)*(sp*1.0+gl*.10)*(1-z*.9); c=lerp(c,float3(1,.70,.45),exp(-z*85)*.42); }
-  [unroll] for(int k=0;k<5;k++){ float sp=.012+.003*h1(k+2); float2 b=float2(frac(h1(k*3.1)+t*sp)*(wa.y+.4)-wa.y*.5-.2,-.20+.10*h1(k+5)+.012*sin(t*.5+k)); float2 q=(p-b)/(.013+.005*h1(k+8)); float fl=.55+.35*sin(t*(3.1+k*.3)+k*2); float wy=-abs(q.x)*fl+q.x*q.x*.32*fl; c=lerp(c,float3(.16,.09,.20),smoothstep(.17,.05,abs(q.y-wy))*step(abs(q.x),1.25)*.85); }
-  return fin(c,i.pos.xy);
+// green blades sweeping out of a corner
+float3 cFern(float t){ return ramp(t,float3(.015,.055,.055),float3(.05,.17,.14),float3(.16,.33,.22),float3(.42,.53,.32),float3(.74,.76,.54)); }
+float4 fern(Q i):SV_Target{
+  float2 p=mid(i); float t=wa.x; float2 o=float2(.58*wa.y,.66); float3 col=float3(.0,.030,.045);
+  [loop] for(int k=0;k<11;k++){
+    float a=-.28+k*.262+.030*sin(t*.21+k*1.3); float R=1.32+.10*sin(k*2.1+t*.16); float2 v=p-o-R*float2(cos(-a),sin(-a))*float2(-1,1); float r=length(v); float d=R-r; float aa=edge(d); float far=length(p-o);
+    col*=1-.60*exp(-max(-d,0)*14)*(1-aa); float u=.04+k*.050+far*.24; float3 b=cFern(u)*(.24+.80*exp(-max(d,0)*4.0))+cFern(u+.2)*exp(-max(d,0)*70)*.14; b*=.95+.10*vn(float2(d*150,k*9)); col=lerp(col,b,aa);
+  }
+  return mat(col,i.pos.xy,.030);
 }
 
-float3 town(float2 p,float t,float bl){
-  float3 c=lerp(float3(.030,.045,.115),float3(.19,.10,.20),saturate(p.y+.62)); [loop] for(int l=0;l<3;l++){ float n=3.0+l*1.7; float2 g=p*n+l*7.7; float2 id=floor(g); [unroll] for(int k=0;k<4;k++){ float2 o=id+float2(k&1,k>>1); float2 r=h22(o+l*31); float2 f=g-o-.0-(r-.5)*.8; float R=.17+.17*r.x; float a=smoothstep(R+.015+bl,R-.015-bl,length(f)); float rim=.62+.38*smoothstep(R*.55,R,length(f)); float hue=h2(o+l*11+2); float3 k0=hue<.36?float3(1,.56,.20):hue<.56?float3(1,.20,.27):hue<.76?float3(.24,.62,1):hue<.88?float3(.30,.92,.66):float3(.88,.40,1); float on=step(.50,h2(o+l*3.3))*(.60+.40*sin(t*(.22+r.y*.5)+r.x*30)); float ban=.30+.70*exp(-pow((o.y/n-l*7.7/n-.10)*2.1,2)); c+=k0*a*rim*on*ban*(.80-l*.13); } }
-  return c;
+// quiet and nearly black
+float4 graphite(Q i):SV_Target{
+  float2 p=mid(i),q=turn(p,.62); float t=wa.x; float3 col=float3(.020,.021,.026);
+  [loop] for(int k=0;k<6;k++){
+    float w=1.7+.25*k,ph=k*2.6+t*.19; float c=-.86+k*.33+.120*sin(q.x*w+ph)+.030*sin(q.x*3.7-k*1.7-t*.16); float sl=.120*w*cos(q.x*w+ph)+.111*cos(q.x*3.7-k*1.7-t*.16); float d=(q.y-c)/sqrt(1+sl*sl); float aa=edge(d);
+    col*=1-.70*exp(-max(-d,0)*12)*(1-aa); float g=.55+.45*sin(q.x*1.5+k*1.9+t*.12); float3 b=float3(.185,.192,.220)*(.18+.95*exp(-max(d,0)*4.4)*g); b+=lerp(float3(.62,.68,.80),float3(.95,.80,.66),saturate(.5+.8*p.x))*exp(-max(d,0)*85)*(.10+.62*g*g); col=lerp(col,b,aa);
+  }
+  return fin(col,i.pos.xy);
 }
-float2 drop(float2 uv,float t,out float trail){ // one layer of running drops: x,y bend
-  float2 a=float2(6,1),st=uv*a; float col=floor(st.x); st.y+=h1(col+.7)*8-t*.0; float2 g=float2(st.x,uv.y*2.6-t*.055*(.7+.7*h1(col))+h1(col)*9); float2 id=floor(g),f=frac(g)-float2(.5,0); float3 r=float3(h22(id),h2(id+4)); float x=(r.x-.5)*.62; float wg=uv.y*18; x+=(.38-abs(x))*sin(3*wg)*pow(sin(wg),6)*.42; float ti=frac(t*(.075+.05*r.z)+r.z); float y=(smoothstep(0,.86,ti)*(1-smoothstep(.86,1,ti))-.5)*.86+.5; float2 q=(f-float2(x,1-y))*float2(1,2.35); float d=length(q); float m=smoothstep(.15,.0,d)*step(.30,r.y); float tr=smoothstep(.09,.02,abs(f.x-x))*smoothstep(0,.05,(1-y)-f.y)*smoothstep(0,.75,f.y+.12)*step(.30,r.y); trail=saturate(tr+m); return q*m;
+
+// ---- space ----
+float stars(float2 p,float n,float t){ float2 g=p*n,c=floor(g),f=frac(g)-.5; float2 r=h22(c); float d=length(f-(r-.5)*.8); float b=h2(c+3.7); return step(.80,b)*smoothstep(.09,0,d)*(.55+.45*sin(t*(.6+r.x*1.8)+r.y*40))*(b-.8)*5; }
+
+// light bent around a black hole: every ray is followed past it, and picks up the glowing disk wherever it crosses it
+float disk(float2 p,float r,float t){
+  float om=7.5/pow(r,1.5),T=22,s=0; [unroll] for(int k=0;k<2;k++){ float ph=frac(t/T+k*.5); float2 q=turn(p,-om*((ph-.5)*T*.42+3)-k*2.1); float n=(fbm(q*1.25+k*9)-.5)*1.05+.42+vn(q*4.2+k*4)*.24+vn(float2(r*7.5,k*3+.5))*.20; s+=n*(1-abs(ph*2-1)); } return s;
 }
-float4 rain(Q i):SV_Target{
-  float2 p=mid(i); float t=wa.x; float tr1,tr2; float2 b=drop(p*1.0+3,t,tr1)*1.15+drop(p*1.75+8.3,t*1.15,tr2)*.75;
-  [unroll] for(int k=0;k<2;k++){ float2 g=p*(26+k*17); float2 id=floor(g); float2 r=h22(id+k*9); float2 f=frac(g)-.5-(r-.5)*.6; float life=frac(t*.045+r.x*7+r.y); float R=.10+.20*r.y; b+=f*smoothstep(R,R*.2,length(f))*step(.52,r.x)*smoothstep(0,.05,life)*(1-life)*1.2; }
-  float clear=saturate(max(tr1,tr2)*1.1+length(b)*5); float3 c=town(p-b*1.5,t,lerp(.17,.025,clear)); c=lerp(c*.92+float3(.030,.036,.062),c*1.45,clear); c+=saturate(-b.y*1.7-b.x*.5)*float3(.55,.62,.80)*.42; c*=1-.42*dot(i.uv-.5,i.uv-.5)*2; return fin(c,i.pos.xy);
+float4 blackhole(Q i):SV_Target{
+  float2 p=turn(mid(i)-float2(.10,-.02),.27); float t=wa.x; float cs=.9925,sn=.1222; float3 ro=float3(0,sn,-cs)*15; float3 v=normalize(float3(p.x,-p.y,1.62)); v=float3(v.x,v.y*cs-v.z*sn,v.y*sn+v.z*cs); float3 x=ro; float3 hh=cross(x,v); float h=dot(hh,hh);
+  float3 c=0; float tr=1; bool gone=false; float near0=99;
+  [loop] for(int k=0;k<110;k++){
+    float r2=dot(x,x),r=sqrt(r2); near0=min(near0,r); if(r<1.02){ gone=true; break; } if(r>15.2&&dot(x,v)>0) break;
+    float dt=clamp((r-.55)*.135,.045,1.25); float3 m=x+v*dt*.5; float m2=dot(m,m); v+=-1.5*h*m/(m2*m2*sqrt(m2))*dt; float3 n=m+v*dt*.5;
+    if(x.y*n.y<0){ float3 q=lerp(x,n,x.y/(x.y-n.y)); float R=length(q.xz);
+      if(R>2.55&&R<8.6){ float u=(R-2.55)/6.05; float d=disk(q.xz,R,t); float den=smoothstep(0,.05,u)*pow(1-u,1.5)*saturate(d*2.1-.42); float3 dir=float3(-q.z,0,q.x)/R; float be=.52*sqrt(2.55/R); float dop=pow(1/(1+be*dot(dir,normalize(v))),3.2);
+        float3 hot=lerp(float3(1,.70,.38),float3(1,.27,.05),saturate(u*1.8)); hot=lerp(hot,float3(.80,.09,.05),saturate(u*1.6-.75)); c+=tr*hot*den*dop*(.36+2.1*exp(-u*4.4)); tr*=1-saturate(den*.95); } }
+    x=n; if(tr<.02) break;
+  }
+  if(!gone&&tr>.02){ float3 d=normalize(v); float2 s=float2(atan2(d.x,d.z),d.y*1.3); float neb=fbm(s*2.2+3); c+=tr*(float3(.020,.024,.055)+float3(.16,.07,.20)*pow(neb,3)*1.3+stars(s,22,t)*float3(.85,.92,1)*.9+stars(s+4,44,t)*.5*float3(1,.92,.84)); }
+  c+=float3(1,.62,.34)*exp(-pow((near0-1.56)*9,2))*.55*tr*(gone?0:1); return mat(1-exp(-c*1.2),i.pos.xy,.034);
+}
+
+// a spiral galaxy seen from an angle, turning slowly
+float4 galaxy(Q i):SV_Target{
+  float2 p=mid(i); float t=wa.x; float3 c=float3(.006,.007,.022)+float3(.07,.03,.13)*pow(fbm(p*1.7+7),2.4); c+=stars(p+2,52,t)*.40*float3(.8,.88,1)+stars(p,27,t)*.75*float3(1,.94,.88);
+  float2 q=turn(p-float2(.03,-.01),.42); q.y*=2.15; float r=length(q)*1.06; float a=atan2(q.y,q.x); float sp=t*.030; float lr=log(max(r,.004)); float2 w=turn(q,-sp-lr*2.15);
+  float n=fbm(w*7+3),n2=fbm(w*15-5); float arm=pow(.5+.5*cos(2*(a-sp-lr*2.15)),1.7); arm=saturate(arm*(.45+1.15*n)+.10*n); float fall=exp(-r*3.7)*smoothstep(.04,.24,r)*1.9+exp(-r*2.2)*.12*smoothstep(1.0,.4,r);
+  float dust=smoothstep(.40,.74,fbm(turn(q,-sp-lr*2.15-.33)*9+1))*pow(.5+.5*cos(2*(a-sp-lr*2.15)-.95),2)*smoothstep(.12,.27,r)*smoothstep(.85,.3,r);
+  float3 blue=lerp(float3(.95,.74,.62),float3(.50,.60,.84),saturate(r*2.5)); c+=blue*arm*fall*2.0; c+=float3(.86,.34,.40)*pow(saturate(n2*n*3.1-.42),2)*arm*fall*2.6; c+=stars(turn(q,-sp)+1,70,t)*arm*fall*3.0; c*=1-.80*dust;
+  float2 k=turn(p-float2(.03,-.01),.42); k.y*=1.45; float cr=length(k); c+=float3(1,.66,.36)*(exp(-cr*13)*1.9+exp(-cr*5.5)*.34)+float3(1,.90,.74)*exp(-cr*30)*2.4; return mat(1-exp(-c*1.4),i.pos.xy,.036);
+}
+
+// ---- made to look like real materials: paper, ink and print, with muted colours and grain, and no glow ----
+// sheets of cut paper lying on each other
+float cut(float2 q,int k,float t){ return -.60+k*.196+(.082+.012*(k%3))*sin(q.x*(1.7+.33*(k%4))+k*2.3+t*.11)+.030*sin(q.x*(4.1+.5*(k%3))+k*4.7-t*.08)+.0035*(vn(float2(q.x*34,k*5+1))-.5); }
+float4 paper(Q i):SV_Target{
+  float2 p=mid(i),q=turn(p,.13); float t=wa.x; const float3 cs[8]={float3(.925,.880,.790),float3(.890,.745,.520),float3(.850,.565,.375),float3(.740,.385,.290),float3(.520,.265,.270),float3(.300,.225,.290),float3(.165,.215,.290),float3(.110,.160,.205)};
+  float fb=fibre(q); float3 col=cs[0]*(1+.050*fb);
+  [loop] for(int k=1;k<8;k++){
+    float e=.004; float c=cut(q,k,t),sl=(cut(q+float2(e,0),k,t)-c)/e; float d=(q.y-c)/sqrt(1+sl*sl); float2 lq=q+float2(.012,.024); float cs2=cut(lq,k,t); float sd=(lq.y-cs2)/sqrt(1+sl*sl);
+    col*=1-.44*smoothstep(-.036,.024,sd)*(1-edge(d)); col*=1-.20*smoothstep(-.010,.004,d);
+    float f2=fibre(q*1.07+k*3.7); float3 b=cs[k]*(1+.075*f2)*(1.03-.11*saturate(d*2.6)); b+=.075*smoothstep(.0026,.0006,abs(d-.0014)); col=lerp(col,b,edge(d));
+  }
+  return mat(col,i.pos.xy,.030);
+}
+
+// ink floated on water and lifted onto paper, the way marbled book covers are made
+float4 marble(Q i):SV_Target{
+  float2 p=mid(i); float t=wa.x; float2 q=turn(p,-.42)*float2(.80,1.25);
+  [unroll] for(int k=0;k<4;k++){ float s=1.25+k*.62; q+=float2(.30*sin(q.y*s*1.7+k*2.1+t*.030),.21*sin(q.x*s*1.5+k*1.3-t*.024))/(1+k*.34); } q+=.050*(float2(vn(q*3.1),vn(q*3.1+7))-.5)+.014*(float2(vn(q*11),vn(q*11+3))-.5);
+  float v=q.y*7.2+1.1*sin(q.x*1.3)+20; float id=floor(v),fr=frac(v); float wd=fwidth(v)*.8+.006; const float3 cs[5]={float3(.930,.895,.820),float3(.125,.215,.285),float3(.330,.475,.500),float3(.720,.350,.250),float3(.845,.665,.410)};
+  int a=(int)(fmod(id*2+floor(id*.5),5)); int c1=(a+1+(int)(h1(id)*2.99))%5; float e=.52+.26*h1(id+9)+.05*sin(q.x*3+id); float3 col=lerp(cs[a],cs[c1],smoothstep(e-wd,e+wd,fr)); 
+  [unroll] for(int m=0;m<3;m++){ float at0=.13+.27*m+.05*sin(q.x*(2.3+m)+id*1.9); float th=.010+.022*h1(id*3+m)*(.6+.4*sin(q.x*4+id+m)); float3 lc=h1(id+m*5+1)>.5?cs[0]:cs[1]; col=lerp(col,lc,.92*smoothstep(th+wd,th-wd*.2,abs(fr-at0))*step(.30,h1(id*7+m))); }
+  col*=.95+.10*fbm(q*4+3); col*=1+.055*fibre(p); col=lerp(col,cs[0],.50*worn(p,34,.10)*step(.45,vn(p*4+2))); return mat(col,i.pos.xy,.030);
+}
+
+// a screen print: flat inks, a little out of line, on warm card
+float4 retro(Q i):SV_Target{
+  float2 p=mid(i); float t=wa.x; const float3 cs[6]={float3(.925,.870,.755),float3(.880,.655,.300),float3(.825,.440,.215),float3(.660,.265,.200),float3(.330,.205,.200),float3(.150,.300,.310)};
+  float2 px=p+.0016*(float2(vn(p*44),vn(p*44+9))-.5); float3 col=cs[0];
+  [loop] for(int g=0;g<2;g++){
+    float2 o=g==0?float2(-.30*wa.y,.50):float2(.33*wa.y,-.50); float s0=g==0?1:-1; float open=.035*sin(t*.13+g*2); float big=g==0?.93:.74;
+    [loop] for(int k=0;k<5;k++){ float2 off=float2(.0012*(k-2),.0010*((k*2)%3-1)); float R=big+open-(.108+.010*sin(t*.17+k*.9+g))*k; float d=R-length(px+off-o); float a=edge(d); float ink=.955+.09*vn(px*float2(120,120)+k*7)-.10*smoothstep(.66,.90,fbm(px*26+k*3)); float3 c=cs[5-((k+g*2)%5)]; col=lerp(col,c*ink,a); }
+    float Rm=big+open-.108*5+.0; float dm=Rm-length(px-o); col=lerp(col,cs[0],edge(dm)); float ds=Rm*.62-length(px-o); col=lerp(col,cs[g==0?2:5]*(.96+.07*vn(px*110)),edge(ds));
+  }
+  col=lerp(col,cs[0],.72*worn(p,46,.30)*smoothstep(.46,.62,fbm(p*4+2))); col*=1+.040*fibre(p); return mat(col,i.pos.xy,.034);
+}
+
+// a moon in front of the sun, like a long photograph through a telescope
+float4 eclipse(Q i):SV_Target{
+  float2 p=mid(i)-float2(.02,-.03); float t=wa.x; float r=length(p),R=.205; float2 u=p/max(r,.001); float x=(r-R)/R; float3 c=float3(.012,.014,.020);
+  float2 a=turn(u,t*.0035); float ray=fbm(a*3.1+float2(0,x*.16)+2)*.6+fbm(a*8.5+float2(x*.22,t*.004)+7)*.4; float pole=.55+.45*pow(abs(dot(u,normalize(float2(.92,.39)))),1.6);
+  float cor=.62*exp(-max(x,0)*5.2)+.46*pow(saturate(ray*1.75-.38),1.7)*exp(-max(x,0)*(2.5-1.25*pole))*pole*1.7; cor*=smoothstep(-.012,.022,x); c+=float3(.93,.95,1)*cor; c+=float3(.96,.42,.36)*exp(-abs(x-.012)*85)*.50*smoothstep(.50,.72,vn(a*7+3)); 
+  float3 moon=float3(.017,.018,.022)+.020*(fbm(p*15+4)-.35)*smoothstep(R,R*.5,r); c=lerp(c,moon,smoothstep(.004,-.004,r-R)); float b=length(p-R*normalize(float2(.62,-.78))); c+=float3(1,.97,.92)*(exp(-b*b*5200)*1.5+exp(-b*30)*.50*(.8+.2*sin(t*.4)));
+  c+=stars(p+5,24,t*.3)*.30*smoothstep(.3,.8,r); c=1-exp(-c*1.5); c*=1-.30*dot(p,p); return mat(c,i.pos.xy,.040);
 }
 
 // a video, filling the screen without stretching it

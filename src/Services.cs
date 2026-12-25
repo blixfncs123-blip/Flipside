@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
@@ -50,6 +50,8 @@ public static class Sound
         Marshal.ReleaseComObject(d); vol.GetMasterVolumeLevelScalar(out var v); vol.GetMute(out var m);
         if (Environment.TickCount64 - mine > 500 && (Math.Abs(v - Level) > .004f || m != Muted)) { Level = v; Muted = m; Ui.Post(App.RedrawAll); }
     }
+    /// <summary>A volume key was just pressed: look at once instead of at the next regular check.</summary>
+    public static void Soon() { if (en != null && q.Count < 2) q.Add(() => { Thread.Sleep(30); Poll(); }); }
     static PROPERTYKEY nameKey = new() { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 };
     static string NameOf(IMMDevice d) { if (d.OpenPropertyStore(0, out var s) != 0) return "Speakers"; s.GetValue(ref nameKey, out var v); var r = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : "Speakers"; N.PropVariantClear(ref v); Marshal.ReleaseComObject(s); return r; }
     public static void Set(float v)
@@ -224,7 +226,7 @@ public static class Taskbar
                 hidden = true;
             }
             foreach (var h in Bars(false)) if (N.IsWindowVisible(h)) N.ShowWindow(h, 0);
-            foreach (var h in Bars(true).Except(Bars(false))) { bool vis = N.IsWindowVisible(h); if (Config.I.HideAllTaskbars && vis) N.ShowWindow(h, 0); else if (!Config.I.HideAllTaskbars && !vis) N.ShowWindow(h, 8); }
+            foreach (var h in Bars(true).Except(Bars(false))) { bool vis = N.IsWindowVisible(h); bool hide = Config.I.HideAllTaskbars || Config.I.AllScreens && Config.I.DockOn; if (hide && vis) N.ShowWindow(h, 0); else if (!hide && !vis) N.ShowWindow(h, 8); }
         }
         else if (hidden) Restore(oldState);
     }
@@ -256,7 +258,7 @@ public static class Tray
         Ui.Every(1500, Top); Ui.Every(3000, () => { if (Icons_.RemoveAll(i => !N.IsWindow(i.Hwnd)) > 0) Redraw(); });
     }
     /// <summary>Some programs animate their tray icon non-stop, so only redraw when the icons are showing.</summary>
-    static bool soon; static void Redraw() { if (!Config.I.TrayOpen || App.Bar == null || soon) return; soon = true; Ui.After(350, () => { soon = false; App.Bar.Dirty = true; }); }
+    static bool soon; static void Redraw() { if (!Config.I.TrayOpen || App.Bar == null || soon) return; soon = true; Ui.After(350, () => { soon = false; foreach (var b in App.Bars) b.Dirty = true; }); }
     static void Top() { if (host != 0 && N.FindWindow("Shell_TrayWnd", null) != host) N.SetWindowPos(host, N.TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE); }
     /// <summary>Taskbar requests have to reach the real taskbar, so the stand-in steps behind it for a moment.</summary>
     public static IntPtr AppBar(uint m, ref APPBARDATA d)

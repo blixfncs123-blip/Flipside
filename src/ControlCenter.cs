@@ -11,8 +11,9 @@ public class ControlCenter : Surface
     public ControlCenter() : base("Flipside Control Centre", 0, 0, (int)((Full + M * 2) * Gpu.Scale), 700) { }
     static bool On(string id) => !Config.I.HiddenControls.Contains(id);
 
-    public void Open(string page, string tag, int right)
+    public void Open(string page, string tag, int right, Display on = null)
     {
+        on ??= Gpu.Main; if (on != D) { HideNow(); D = on; }
         Page = page; Tag = tag; anchor = right; t = 0; if (page == "main") { Brightness.Read(); night = Actions.NightOn; } if (page == "bluetooth") Radios.List(); if (page == "sound") Sound.List();
         Resize(); Show(); App.OpenedAt = Clock.Now;
     }
@@ -32,8 +33,8 @@ public class ControlCenter : Surface
     static IEnumerable<string> Row2() => new[] { "shot", "rec" }.Where(On);
     void Resize()
     {
-        int w = (int)((Full + M * 2) * S), h = (int)(Height() * S); int right = Page == "main" ? Gpu.Mon.R - (int)(10 * S) : Math.Clamp(anchor + (int)(60 * S), 0, Gpu.Mon.R - (int)(10 * S));
-        Place(right - w + (int)(M * S), Gpu.Mon.T + (int)((MenuBar.BarH + 8 - M + Film.Top) * S), w, h);
+        int w = (int)((Full + M * 2) * S), h = (int)(Height() * S); int right = Page == "main" ? D.Mon.R - (int)(10 * S) : Math.Clamp(anchor + (int)(60 * S), D.Mon.L + w - (int)(M * 2 * S), D.Mon.R - (int)(10 * S));
+        Place(right - w + (int)(M * S), D.Mon.T + (int)((MenuBar.BarH + 8 - M) * S), w, h);
         Region(new RECT((int)((M - 6) * S), (int)((M - 4) * S), w - (int)((M - 6) * S), h - (int)((M - 8) * S)));
     }
 

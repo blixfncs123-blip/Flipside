@@ -13,7 +13,7 @@ public static class Complain
 {
     public const string Home = "https://flipside-complaints.blixfncs123.workers.dev"; // the complaints server. While this is empty the box isn't shown
     public const int Most = 2000;
-    public static string Ours = "1.0", Draft = "";
+    public static string Ours = App.Version, Draft = "";
     public static string Windows => $"Windows {(Environment.OSVersion.Version.Build >= 22000 ? 11 : 10)} build {Environment.OSVersion.Version.Build}";
 
     public static async Task<(bool ok, string words)> Send(string words, string home = null)

@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -20,16 +20,22 @@ public partial class SettingsWindow : Window
     static SettingsWindow win; static Dispatcher disp;
     public static void Open(string page)
     {
-        if (disp != null) { disp.BeginInvoke(() => { if (win == null) Create(page); else { win.Go(page); win.WindowState = WindowState.Normal; win.Activate(); } }); return; }
-        var t = new Thread(() => { disp = Dispatcher.CurrentDispatcher; Create(page); Dispatcher.Run(); }) { IsBackground = true, Name = "settings" }; t.SetApartmentState(ApartmentState.STA); t.Start();
+        Run(() => { if (win == null) Create(page); else { win.Go(page); win.WindowState = WindowState.Normal; win.Activate(); } });
+    }
+    /// <summary>Runs something on the thread all ordinary windows live on.</summary>
+    internal static void Run(Action a)
+    {
+        if (disp != null) { disp.BeginInvoke(a); return; }
+        var t = new Thread(() => { disp = Dispatcher.CurrentDispatcher; a(); Dispatcher.Run(); }) { IsBackground = true, Name = "settings" }; t.SetApartmentState(ApartmentState.STA); t.Start();
     }
     public static void Shut() => disp?.BeginInvoke(() => win?.Close());
     static void Create(string page) { try { win = new SettingsWindow(page); win.Closed += (_, _) => win = null; win.Show(); win.Activate(); } catch (Exception e) { Log.Write("settings: " + e); } }
 
-    static bool Light => Config.I.Appearance == "Light" || Config.I.Appearance == "Auto" && Theme.WindowsLight;
+    internal static bool ForceDark; static bool Light => !ForceDark && LightNow;
+    static bool LightNow => Config.I.Appearance == "Light" || Config.I.Appearance == "Auto" && Theme.WindowsLight;
     static SolidColorBrush C(string h) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(h)); b.Freeze(); return b; }
     static Brush Bg => C(Light ? "#FFFFFF" : "#1E1E20"); static Brush Side => C(Light ? "#E6EBF0" : "#29292C"); static Brush CardB => C(Light ? "#F1F1F3" : "#2A2A2D"); static Brush Txt => C(Light ? "#1B1B1E" : "#F2F2F4"); static Brush Sub => C(Light ? "#77777C" : "#9A9AA0"); static Brush LineB => C(Light ? "#E0E0E4" : "#38383C"); static Brush Field => C(Light ? "#D5DBE1" : "#38383C");
-    static readonly Brush Blue = C("#0A6CFF");
+    internal static readonly Brush Blue = C("#0A6CFF");
     static readonly (string n, string g, string c, bool gap)[] Pages = { ("General", "\uE713", "#8E8E93", false), ("Appearance", "\uE793", "#111113", false), ("Wallpaper", "\uE91B", "#0A84FF", false), ("Desktop & Dock", "\uE90E", "#111113", false), ("Menu Bar", "\uE700", "#8E8E93", false), ("Control Centre", "\uE9E9", "#8E8E93", false), ("Spotlight", "\uE721", "#8E8E93", false), ("About", "\uE946", "#8E8E93", true) };
     readonly StackPanel side = new() { Margin = new Thickness(12, 0, 12, 12) }; readonly StackPanel body = new() { Margin = new Thickness(26, 4, 26, 26) }; readonly TextBlock title = new() { FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center }; string page; readonly List<string> hist = new(); int hi = -1; readonly ScrollViewer sv;
     readonly TextBox find = new();
@@ -50,14 +56,17 @@ public partial class SettingsWindow : Window
     /// <summary>Fades and shrinks the window a little before it really closes.</summary>
     void FadeOut(object s, System.ComponentModel.CancelEventArgs e)
     {
-        if (faded || WindowState == WindowState.Minimized) return; e.Cancel = true; if (fading) return; fading = true; IsHitTestVisible = false;
-        var h = new WindowInteropHelper(this).Handle; int no = 1; N.DwmSetWindowAttribute(h, 3, ref no, 4); SetStyle(h, -20, (IntPtr)((long)GetStyle(h, -20) | 0x80000)); SetLayeredWindowAttributes(h, 0, 255, 2);
-        var z = new ScaleTransform(1, 1); if (Content is FrameworkElement f) { f.RenderTransformOrigin = new Point(.5, .5); f.RenderTransform = z; }
+        if (faded || WindowState == WindowState.Minimized) return; e.Cancel = true; if (fading) return; fading = true; Vanish(this, 150, () => faded = true);
+    }
+    internal static void Vanish(Window w, double ms, Action before = null)
+    {
+        w.IsHitTestVisible = false; var h = new WindowInteropHelper(w).Handle; int no = 1; N.DwmSetWindowAttribute(h, 3, ref no, 4); SetStyle(h, -20, (IntPtr)((long)GetStyle(h, -20) | 0x80000)); SetLayeredWindowAttributes(h, 0, 255, 2);
+        var z = new ScaleTransform(1, 1); if (w.Content is FrameworkElement f) { f.RenderTransformOrigin = new Point(.5, .5); f.RenderTransform = z; }
         var clock = System.Diagnostics.Stopwatch.StartNew(); EventHandler tick = null;
         tick = (_, _) =>
         {
-            double t = Math.Min(1, clock.ElapsedMilliseconds / 150.0), o = t * t; SetLayeredWindowAttributes(h, 0, (byte)(255 * (1 - o)), 2); z.ScaleX = z.ScaleY = 1 - .04 * o;
-            if (t >= 1) { CompositionTarget.Rendering -= tick; faded = true; Dispatcher.BeginInvoke(Close); }
+            double t = Math.Min(1, clock.ElapsedMilliseconds / ms), o = t * t; SetLayeredWindowAttributes(h, 0, (byte)(255 * (1 - o)), 2); z.ScaleX = z.ScaleY = 1 - .04 * o;
+            if (t >= 1) { CompositionTarget.Rendering -= tick; before?.Invoke(); w.Dispatcher.BeginInvoke(w.Close); }
         };
         CompositionTarget.Rendering += tick;
     }
@@ -71,9 +80,9 @@ public partial class SettingsWindow : Window
         var right = new DockPanel(); Grid.SetColumn(right, 1); var head = new StackPanel { Orientation = Orientation.Horizontal, Height = 52, Margin = new Thickness(18, 4, 0, 0) }; var nav = new Border { CornerRadius = new CornerRadius(16), Height = 32, Background = CardB, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) }; var ns = new StackPanel { Orientation = Orientation.Horizontal }; ns.Children.Add(Nav("\uE76B", -1)); ns.Children.Add(new Rectangle { Width = 1, Height = 16, Fill = LineB }); ns.Children.Add(Nav("\uE76C", 1)); nav.Child = ns; head.Children.Add(nav); head.Children.Add(title); DockPanel.SetDock(head, System.Windows.Controls.Dock.Top); right.Children.Add(head); right.Children.Add(sv); g.Children.Add(right); Content = g; BuildSide();
     }
     static void Unhook(FrameworkElement e) { if (e.Parent is Panel p) p.Children.Remove(e); }
-    static readonly FontFamily Sym = new("Segoe Fluent Icons");
+    internal static readonly FontFamily Sym = new("Segoe Fluent Icons");
     Button Nav(string s, int d) { var b = Flat(new TextBlock { Text = s, FontFamily = Sym, FontSize = 12, Foreground = Sub, HorizontalAlignment = HorizontalAlignment.Center }, () => { if (hi + d >= 0 && hi + d < hist.Count) { hi += d; Show_(hist[hi]); } }); b.Width = 36; b.ToolTip = d < 0 ? "Back" : "Forward"; return b; }
-    static Button Flat(object content, Action a)
+    internal static Button Flat(object content, Action a)
     {
         var f = new FrameworkElementFactory(typeof(Border)); f.SetValue(Border.BackgroundProperty, Brushes.Transparent); var cp = new FrameworkElementFactory(typeof(ContentPresenter)); cp.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center); f.AppendChild(cp);
         var b = new Button { Content = content, Template = new ControlTemplate(typeof(Button)) { VisualTree = f }, Cursor = Cursors.Hand, FocusVisualStyle = null }; WindowChrome.SetIsHitTestVisibleInChrome(b, true); b.Click += (_, _) => a(); return b;
@@ -94,7 +103,7 @@ public partial class SettingsWindow : Window
             var bd = new Border { Background = on ? Blue : Brushes.Transparent, CornerRadius = new CornerRadius(8), Height = 34, Child = row, Margin = new Thickness(0, p.gap ? 14 : 1, 0, 0) }; var b = Flat(bd, () => Go(name)); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; side.Children.Add(b);
         }
     }
-    static string Words(string p) => p switch { "General" => "login startup taskbar screenshots recording", "Wallpaper" => "live moving animated background video steam engine picture", "Appearance" => "light dark auto glass opacity icons colour style shape", "Desktop & Dock" => "size magnification hide previews dots running window buttons close minimise maximise traffic", "Menu Bar" => "clock seconds tray icons", "Control Centre" => "bluetooth sound display tiles", "Spotlight" => "search shortcut windows key start files clipboard web", _ => "version" };
+    static string Words(string p) => p switch { "General" => "login startup taskbar screenshots recording", "Wallpaper" => "live moving motion still animated background video steam engine picture space black hole galaxy eclipse paper ink print handmade", "Appearance" => "light dark auto glass opacity icons colour style shape", "Desktop & Dock" => "size magnification mouse hide previews dots running window buttons close minimise maximise traffic", "Menu Bar" => "clock seconds tray icons", "Control Centre" => "bluetooth sound display tiles", "Spotlight" => "search shortcut windows key start files clipboard web", _ => "version update new check" };
     void Go(string p) { if (!Pages.Any(x => x.n == p)) p = "Appearance"; if (hi < 0 || hist[hi] != p) { hist.RemoveRange(hi + 1, hist.Count - hi - 1); hist.Add(p); hi++; } Show_(p); }
     void Show_(string p)
     {
@@ -102,7 +111,8 @@ public partial class SettingsWindow : Window
         switch (p)
         {
             case "General":
-                Section(null, Row("Open Flipside when you sign in", "Starts with Windows.", Toggle(App.AtLogin, v => App.AtLogin = v)), Row("Hide the Windows taskbar", "It comes straight back when you quit Flipside.", Toggle(c.HideTaskbar, v => { c.HideTaskbar = v; Config.Changed(); })), Row("Hide it on my other screens too", "The dock itself stays on your main screen.", Toggle(c.HideAllTaskbars, v => { c.HideAllTaskbars = v; Config.Changed(); })));
+                Section(null, Row("Open Flipside when you sign in", "Starts with Windows.", Toggle(App.AtLogin, v => App.AtLogin = v)), Row("Hide the Windows taskbar", "It comes straight back when you quit Flipside.", Toggle(c.HideTaskbar, v => { c.HideTaskbar = v; Config.Changed(); })), Row("Show Flipside on every screen", "The dock and the bar at the top appear on all your monitors.", Toggle(c.AllScreens, v => { c.AllScreens = v; Config.Changed(); Show_("General"); })));
+                if (!c.AllScreens) Section(null, Row("Hide the Windows taskbar on my other screens too", null, Toggle(c.HideAllTaskbars, v => { c.HideAllTaskbars = v; Config.Changed(); })));
                 Section("Screenshots", Row("Show Flipside in screenshots and recordings", "The glass holds a still picture of what's behind it while this is on, and refreshes when you switch windows.", Toggle(c.ShowInScreenshots, v => { c.ShowInScreenshots = v; Config.Changed(); }))); Section(null, Row("Quit Flipside", "Puts your normal taskbar back.", Push("Quit", () => { App.Quit(); Close(); }))); break;
             case "Appearance":
                 var look = new StackPanel { Orientation = Orientation.Horizontal }; foreach (var m in new[] { "Light", "Dark", "Auto" }) look.Children.Add(Pick(Mini(m), m, c.Appearance == m, () => { c.Appearance = m; if (m != "Auto") Theme.SetWindows(m == "Light"); Config.Changed(); Build(); Show_("Appearance"); }));
@@ -112,8 +122,8 @@ public partial class SettingsWindow : Window
                 Section("Icons", Row("Colour", "Used by the Tinted style.", cols), Row("Icon style", null, sty, true), Row("Icon shape", null, Choice(new[] { "Glass tiles", "Circles", "No tile" }, c.IconShape, v => { c.IconShape = v; Config.Changed(); }))); break;
             case "Wallpaper": Wallpapers(); break;
             case "Desktop & Dock":
-                Section("Dock", Row("Size", null, SliderRow(null, null, 34, 72, c.DockSize, v => { c.DockSize = (float)v; Soft(); })), Row("Magnification", null, SliderRow(null, null, 0, .9, c.Magnify, v => { c.Magnify = (float)v; Soft(); })), Row("Hide the dock", null, Choice(new[] { "Never", "When a window covers it", "Always" }, c.DockHide switch { "Never" => "Never", "Always" => "Always", _ => "When a window covers it" }, v => { c.DockHide = v.StartsWith("When") ? "Covered" : v; Config.Changed(); })));
-                Section("Windows", Row("Coloured window buttons", "Red closes, yellow minimises, green maximises. Apps that hide their buttons from other programs keep their own.", Toggle(c.WindowButtons, v => { c.WindowButtons = v; Config.Changed(); })), Row("Open and close animations", "Windows grow out of the dock and pour back into it. On the screen with the dock.", Toggle(c.WindowAnimations, v => { c.WindowAnimations = v; Config.Changed(); }))); Section("Apps", Row("Show window previews", "Rest the mouse on an app that's open.", Toggle(c.Previews, v => { c.Previews = v; Config.Changed(); })), Row("Dots under open apps", null, Toggle(c.RunningDots, v => { c.RunningDots = v; Config.Changed(); })), Row("Show open apps that aren't kept in the dock", null, Toggle(c.ShowRunning, v => { c.ShowRunning = v; Config.Changed(); }))); Note("Drag icons to reorder them. Drag one up and away to remove it, or right-click it to keep it."); break;
+                Section("Dock", Row("Show the dock", null, Toggle(c.DockOn, v => { c.DockOn = v; Config.Changed(); })), Row("Size", null, SliderRow(null, null, 34, 72, c.DockSize, v => { c.DockSize = (float)v; Soft(); })), Row("Magnification", null, SliderRow(null, null, 0, .9, c.Magnify, v => { c.Magnify = (float)v; Soft(); })), Row("Hide the dock", null, Choice(new[] { "Never", "When a window covers it", "Always" }, c.DockHide switch { "Never" => "Never", "Always" => "Always", _ => "When a window covers it" }, v => { c.DockHide = v.StartsWith("When") ? "Covered" : v; Config.Changed(); })));
+                Section("Windows", Row("Coloured window buttons", "Red closes, yellow minimises, green maximises. Apps that hide their buttons from other programs keep their own.", Toggle(c.WindowButtons, v => { c.WindowButtons = v; Config.Changed(); })), Row("Open and close animations", "Windows grow out of the dock and pour back into it. On your main screen.", Toggle(c.WindowAnimations, v => { c.WindowAnimations = v; Config.Changed(); }))); Section("Apps", Row("Show window previews", "Rest the mouse on an app that's open.", Toggle(c.Previews, v => { c.Previews = v; Config.Changed(); })), Row("Dots under open apps", null, Toggle(c.RunningDots, v => { c.RunningDots = v; Config.Changed(); })), Row("Show open apps that aren't kept in the dock", null, Toggle(c.ShowRunning, v => { c.ShowRunning = v; Config.Changed(); }))); Note("Drag icons to reorder them. Drag one up and away to remove it, or right-click it to keep it."); break;
             case "Menu Bar":
                 Section(null, Row("Show the menu bar", null, Toggle(c.MenuBar, v => { c.MenuBar = v; Config.Changed(); })), Row("24-hour clock", null, Toggle(c.Clock24, v => { c.Clock24 = v; Config.Changed(); })), Row("Show seconds", null, Toggle(c.Seconds, v => { c.Seconds = v; Config.Changed(); })), Row("Other apps' tray icons", "Click the « in the bar to show or hide them. Turning this off takes effect next time Flipside starts.", Toggle(c.TrayIcons, v => { c.TrayIcons = v; Config.Changed(); }))); break;
             case "Control Centre":
@@ -122,10 +132,17 @@ public partial class SettingsWindow : Window
                 Section(null, Row("Shortcut", App.KeyOk ? "Opens search from anywhere." : "Another program is using this shortcut. Try a different one.", Choice(new[] { "Alt+Space", "Ctrl+Space", "Ctrl+Shift+Space", "Win+Shift+Space", "Off" }, c.SearchKey, v => { c.SearchKey = v; Config.Changed(); })), Row("Windows key opens search", "Tap it on its own. Shortcuts like Win+E still work.", Toggle(c.WinKeySearch, v => { c.WinKeySearch = v; Config.Changed(); })), Row("Search files", "Uses Windows' own index of your user folder.", Toggle(c.SearchFiles, v => { c.SearchFiles = v; Config.Changed(); })), Row("Search clipboard history", "Only if clipboard history is on in Windows (Win+V).", Toggle(c.SearchClipboard, v => { c.SearchClipboard = v; Config.Changed(); })));
                 Section("Web", Row("Search with", null, Choice(new[] { "Google", "DuckDuckGo", "Bing", "YouTube" }, c.WebSearch.Contains("duck") ? "DuckDuckGo" : c.WebSearch.Contains("bing") ? "Bing" : c.WebSearch.Contains("youtube") ? "YouTube" : "Google", v => { c.WebSearch = v switch { "DuckDuckGo" => "https://duckduckgo.com/?q=", "Bing" => "https://www.bing.com/search?q=", "YouTube" => "https://www.youtube.com/results?search_query=", _ => "https://www.google.com/search?q=" }; Config.Changed(); }))); break;
             default:
-                Section(null, Row("Flipside", "A glass dock, menu bar, control centre and search for Windows 11.", new TextBlock { Text = "Version 1.0", Foreground = Sub }), Row("Its files", "Your settings and a log. They stay on this PC.", Push("Show", () => N.Open("explorer.exe", $"\"{Config.Dir}\"")))); Complaints(); break;
+                var face = new Image { Source = Logo.Picture, Width = 84, Height = 84, Margin = new Thickness(0, 6, 0, 16), HorizontalAlignment = HorizontalAlignment.Center }; RenderOptions.SetBitmapScalingMode(face, BitmapScalingMode.HighQuality); body.Children.Add(face);
+                Section(null, Row("Flipside", "A glass dock, menu bar, control centre and search for Windows 11.", new TextBlock { Text = "Version " + App.Version, Foreground = Sub }), Row("Its files", "Your settings and a log. They stay on this PC.", Push("Show", () => N.Open("explorer.exe", $"\"{Config.Dir}\""))));
+                Counting(); Complaints();
+                var words = new TextBlock { Foreground = Sub, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, -8, 14, 12) }; var press = new Border(); string shown = "-"; UIElement updates = null;
+                void Fresh() { if (page != "About" || !body.Children.Contains(updates)) return; if (words.Text != Update.Words) words.Text = Update.Words; if (shown != Update.Button) { shown = Update.Button; press.Child = shown == null ? null : Push(shown, Update.Press); } After(200, Fresh); }
+                Section("Updates", Stack(Row("Newer versions", null, press), words), Row("Look for new versions", "Asks GitHub once a day which version is newest. Nothing is installed until you press Update.", Toggle(c.LookForUpdates, v => { c.LookForUpdates = v; Config.Save(); }))); updates = body.Children[^1]; Fresh(); break;
         }
     }
     DispatcherTimer soft; void Soft() { Ui.Post(App.RedrawAll); if (soft == null) { soft = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) }; soft.Tick += (_, _) => { soft.Stop(); Config.Save(); }; } soft.Stop(); soft.Start(); }
+
+    void After(int ms, Action a) { var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) }; t.Tick += (_, _) => { t.Stop(); a(); }; t.Start(); }
 
     // ---------- wallpapers ----------
 
@@ -133,11 +150,12 @@ public partial class SettingsWindow : Window
     const int TW = 172, TH = 97;
     void Wallpapers()
     {
-        var c = Config.I; var mine = new WrapPanel { Margin = new Thickness(9, 10, 0, 2) };
+        var c = Config.I; var mine = new WrapPanel { Margin = new Thickness(9, 10, 0, 2) }; var space = new WrapPanel { Margin = new Thickness(9, 10, 0, 2) }; var made = new WrapPanel { Margin = new Thickness(9, 10, 0, 2) }; Ui.Post(() => App.Hint?.Done());
+        Section(null, Row("Motion", "Turn it off to keep the picture still. That also saves power.", Toggle(c.WallpaperMotion, v => { c.WallpaperMotion = v; Config.Save(); Live.Apply(); })));
         void Pick_(string w) { Live.Choose(w); var y = sv.VerticalOffset; Show_("Wallpaper"); sv.ScrollToVerticalOffset(y); Look(); }
         mine.Children.Add(Card("None", c.Wallpaper == "", () => Pick_(""), null, new TextBlock { Text = "\uE711", FontFamily = Sym, FontSize = 20, Foreground = Sub, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }));
-        foreach (var o in Live.Own) { var w = "own:" + o.id; mine.Children.Add(Card(o.name, c.Wallpaper == w, () => Pick_(w), (w, () => Live.Still(o.id, TW * 2, TH * 2)))); }
-        Section("Built in", mine);
+        foreach (var o in Live.Own) { var w = "own:" + o.id; (Live.Space.Contains(o.id) ? space : Live.Handmade.Contains(o.id) ? made : mine).Children.Add(Card(o.name, c.Wallpaper == w, () => Pick_(w), (w, () => Live.Still(o.id, TW * 2, TH * 2)))); }
+        Section("Flowing colours", mine); Section("Handmade", made); Section("Space", space);
         var vids = new WrapPanel { Margin = new Thickness(9, 10, 0, 2) };
         foreach (var v in c.Videos.ToArray()) { var w = "video:" + v; vids.Children.Add(Card(Path.GetFileNameWithoutExtension(v), c.Wallpaper == w, () => Pick_(w), (w, () => Thumb(v)), null, () => { c.Videos.Remove(v); if (c.Wallpaper == w) Live.Choose(""); Config.Save(); Show_("Wallpaper"); })); }
         vids.Children.Add(Card("Add a video", false, () =>
@@ -145,8 +163,8 @@ public partial class SettingsWindow : Window
             var d = new Microsoft.Win32.OpenFileDialog { Title = "Choose a video", Filter = "Videos|*.mp4;*.m4v;*.mov;*.wmv;*.webm;*.mkv;*.avi" }; if (d.ShowDialog(this) != true) return; if (!c.Videos.Contains(d.FileName)) c.Videos.Add(d.FileName); Pick_("video:" + d.FileName);
         }, null, new TextBlock { Text = "\uE710", FontFamily = Sym, FontSize = 20, Foreground = Sub, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }));
         Section("Your videos", vids); if (Live.Problem != null) Note(Live.Problem);
-        Note("Moving wallpapers play without sound and pause when a window or game covers the screen.");
-        if (!Live.HasSteam) return; var list = new WrapPanel { Margin = new Thickness(9, 10, 0, 2) }; Section("From your Wallpaper Engine", list); Note("These stay in Steam and are played by Wallpaper Engine. Anything marked as adult is left out."); int first = 0;
+        Note("Wallpapers play without sound and pause when a window or game covers the screen.");
+        if (!Live.HasSteam) return; var list = new WrapPanel { Margin = new Thickness(9, 10, 0, 2) }; Section("From your Wallpaper Engine", list); Note("These stay in Steam and are played by Wallpaper Engine, so the Motion switch doesn't change them. Anything marked as adult is left out."); int first = 0;
         void Fill()
         {
             // a few rows at a time, more as you scroll
@@ -188,27 +206,27 @@ public partial class SettingsWindow : Window
         if (head != null) body.Children.Add(new TextBlock { Text = head, FontWeight = FontWeights.SemiBold, Foreground = Txt, Margin = new Thickness(14, 20, 0, 8) }); var s = new StackPanel(); for (int i = 0; i < rows.Length; i++) { if (i > 0) s.Children.Add(new Rectangle { Height = 1, Fill = LineB, Margin = new Thickness(14, 0, 14, 0) }); s.Children.Add(rows[i]); }
         body.Children.Add(new Border { Background = CardB, CornerRadius = new CornerRadius(12), Child = s, Margin = new Thickness(0, head == null && body.Children.Count > 0 ? 14 : 0, 0, 0) });
     }
-    static UIElement Row(string name, string sub, UIElement right, bool top = false)
+    internal static UIElement Row(string name, string sub, UIElement right, bool top = false)
     {
         var g = new Grid { Margin = new Thickness(14, 11, 14, 11), MinHeight = 24 }; g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); var l = new StackPanel { VerticalAlignment = top ? VerticalAlignment.Top : VerticalAlignment.Center, Margin = new Thickness(0, top ? 2 : 0, 18, 0) }; l.Children.Add(new TextBlock { Text = name, Foreground = Txt, TextWrapping = TextWrapping.Wrap }); if (sub != null) l.Children.Add(new TextBlock { Text = sub, Foreground = Sub, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) }); g.Children.Add(l);
         if (right is FrameworkElement f) { f.VerticalAlignment = VerticalAlignment.Center; System.Windows.Automation.AutomationProperties.SetName(f, name); } Grid.SetColumn(right, 1); g.Children.Add(right); return g;
     }
     static StackPanel Stack(params UIElement[] e) { var s = new StackPanel(); foreach (var x in e) s.Children.Add(x); return s; }
-    static UIElement Toggle(bool on, Action<bool> set)
+    internal static UIElement Toggle(bool on, Action<bool> set)
     {
         var knob = new Border { Width = 24, Height = 18, CornerRadius = new CornerRadius(9), Background = Brushes.White, Margin = new Thickness(2), HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left, Effect = new DropShadowEffect { BlurRadius = 3, ShadowDepth = 1, Opacity = .25 } }; var bar = new Border { Width = 44, Height = 22, CornerRadius = new CornerRadius(11), Background = on ? Blue : C(Light ? "#C9C9CE" : "#545458"), Child = knob };
         return Flat(bar, () => { on = !on; knob.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left; bar.Background = on ? Blue : C(Light ? "#C9C9CE" : "#545458"); try { set(on); } catch (Exception e) { Log.Write("setting: " + e.Message); } });
     }
     static UIElement Push(string s, Action a) => Flat(new Border { Background = C(Light ? "#FFFFFF" : "#48484C"), CornerRadius = new CornerRadius(7), Padding = new Thickness(14, 4, 14, 5), Child = new TextBlock { Text = s, Foreground = Txt } }, a);
-    static UIElement Choice(string[] opts, string cur, Action<string> set)
+    internal static UIElement Choice(string[] opts, string cur, Action<string> set)
     {
         var tb = new TextBlock { Text = cur, Foreground = Txt, VerticalAlignment = VerticalAlignment.Center }; var row = new StackPanel { Orientation = Orientation.Horizontal }; row.Children.Add(tb); row.Children.Add(new TextBlock { Text = "\uE70D", FontFamily = Sym, FontSize = 9, Foreground = Sub, Margin = new Thickness(9, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center }); var bd = new Border { Background = C(Light ? "#FFFFFF" : "#48484C"), CornerRadius = new CornerRadius(7), Padding = new Thickness(11, 4, 10, 5), Child = row };
         var pop = new System.Windows.Controls.Primitives.Popup { PlacementTarget = bd, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, VerticalOffset = 4 }; var list = new StackPanel { Margin = new Thickness(5) };
         foreach (var o in opts) { var oo = o; var t = new TextBlock { Text = o, Foreground = Txt }; var it = new Border { Padding = new Thickness(11, 5, 22, 6), CornerRadius = new CornerRadius(6), Child = t, Background = Brushes.Transparent }; it.MouseEnter += (_, _) => { it.Background = Blue; t.Foreground = Brushes.White; }; it.MouseLeave += (_, _) => { it.Background = Brushes.Transparent; t.Foreground = Txt; }; list.Children.Add(Flat(it, () => { pop.IsOpen = false; tb.Text = oo; set(oo); })); }
         pop.Child = new Border { Background = C(Light ? "#FAFAFB" : "#333337"), BorderBrush = LineB, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = list, Margin = new Thickness(8, 0, 8, 12), Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Opacity = .3 } }; return Flat(bd, () => pop.IsOpen = true);
     }
-    static UIElement Percent(double v, Action<double> set) { var t = new TextBlock { Text = $"{v * 100:0} %", Foreground = Sub, Width = 44, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center }; var s = Bar(0, 1, v, x => { t.Text = $"{x * 100:0} %"; set(x); }, 200); var r = new StackPanel { Orientation = Orientation.Horizontal }; r.Children.Add(s); r.Children.Add(t); return r; }
-    static UIElement SliderRow(string lo, string hi, double a, double b, double v, Action<double> set)
+    internal static UIElement Percent(double v, Action<double> set) { var t = new TextBlock { Text = $"{v * 100:0} %", Foreground = Sub, Width = 44, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center }; var s = Bar(0, 1, v, x => { t.Text = $"{x * 100:0} %"; set(x); }, 200); var r = new StackPanel { Orientation = Orientation.Horizontal }; r.Children.Add(s); r.Children.Add(t); return r; }
+    internal static UIElement SliderRow(string lo, string hi, double a, double b, double v, Action<double> set)
     {
         var r = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, lo == null ? 0 : 10, 0, 0) }; TextBlock I(string s) => new() { Text = s, FontFamily = Sym, FontSize = 14, Foreground = Sub, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
         if (lo != null) r.Children.Add(I(lo)); r.Children.Add(Bar(a, b, v, set, 236)); if (hi != null) r.Children.Add(I(hi)); return r;
@@ -220,14 +238,14 @@ public partial class SettingsWindow : Window
         Put(); void Move(double x) { v = lo + Math.Clamp((x - 12) / (w - 24), 0, 1) * (hi - lo); Put(); set(v); }
         c.MouseLeftButtonDown += (_, e) => { c.CaptureMouse(); c.Focus(); Move(e.GetPosition(c).X); }; c.MouseMove += (_, e) => { if (c.IsMouseCaptured) Move(e.GetPosition(c).X); }; c.MouseLeftButtonUp += (_, _) => c.ReleaseMouseCapture(); c.KeyDown += (_, e) => { double st = (hi - lo) / 20; if (e.Key == Key.Left) v -= st; else if (e.Key == Key.Right) v += st; else return; v = Math.Clamp(v, lo, hi); Put(); set(v); e.Handled = true; }; return c;
     }
-    static UIElement Pick(FrameworkElement pic, string name, bool on, Action a, double rad = 9)
+    internal static UIElement Pick(FrameworkElement pic, string name, bool on, Action a, double rad = 9)
     {
         var s = new StackPanel { Margin = new Thickness(14, 0, 0, 0) }; s.Children.Add(new Border { BorderBrush = on ? Blue : Brushes.Transparent, BorderThickness = new Thickness(2.5), CornerRadius = new CornerRadius(rad + 1), Child = pic, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(1) }); s.Children.Add(new TextBlock { Text = name, Foreground = on ? Txt : Sub, FontSize = 12, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0) }); return Flat(s, a);
     }
-    static UIElement Swatch(int k, bool on, Action a) { var g = new Grid { Width = 26, Height = 26, Margin = new Thickness(6, 0, 0, 0) }; if (on) g.Children.Add(new Ellipse { Stroke = Blue, StrokeThickness = 2 }); g.Children.Add(new Ellipse { Fill = C($"#{k:X6}"), Width = 19, Height = 19 }); return Flat(g, a); }
+    internal static UIElement Swatch(int k, bool on, Action a) { var g = new Grid { Width = 26, Height = 26, Margin = new Thickness(6, 0, 0, 0) }; if (on) g.Children.Add(new Ellipse { Stroke = Blue, StrokeThickness = 2 }); g.Children.Add(new Ellipse { Fill = C($"#{k:X6}"), Width = 19, Height = 19 }); return Flat(g, a); }
 
     static BitmapSource wall; static string wallFor;
-    static Brush Wall()
+    internal static Brush Wall()
     {
         if (Gpu.Wallpaper != null) return new ImageBrush(Gpu.Wallpaper) { Stretch = Stretch.UniformToFill };
         try
@@ -239,13 +257,13 @@ public partial class SettingsWindow : Window
         if (wall != null) return new ImageBrush(wall) { Stretch = Stretch.UniformToFill };
         return new LinearGradientBrush(Color.FromRgb(120, 170, 200), Color.FromRgb(10, 25, 40), 50);
     }
-    static FrameworkElement Mini(string mode)
+    internal static FrameworkElement Mini(string mode)
     {
         var g = new Grid { Width = 78, Height = 50 }; g.Children.Add(new Border { Background = Wall(), CornerRadius = new CornerRadius(7) }); var w = new Grid { Margin = new Thickness(24, 21, 0, 0), ClipToBounds = true };
         void Half(int col, bool light) { var b = new Border { Background = C(light ? "#F7F7F8" : "#141416"), CornerRadius = new CornerRadius(col == 0 ? 7 : 0, 0, 7, 0) }; Grid.SetColumn(b, col); w.Children.Add(b); var d = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 6, 0, 0), VerticalAlignment = VerticalAlignment.Top }; foreach (var k in new[] { "#FF5F57", "#FEBC2E", "#28C840" }) d.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = C(k), Margin = new Thickness(0, 0, 2.5, 0) }); Grid.SetColumn(d, col); w.Children.Add(d); }
         w.ColumnDefinitions.Add(new ColumnDefinition()); if (mode == "Auto") { w.ColumnDefinitions.Add(new ColumnDefinition()); Half(0, true); Half(1, false); } else Half(0, mode == "Light"); g.Children.Add(w); return g;
     }
-    static FrameworkElement IconSample(string style)
+    internal static FrameworkElement IconSample(string style)
     {
         Color back = style switch { "Default" => Colors.White, "Transparent" => Color.FromRgb(140, 142, 146), _ => Color.FromRgb(28, 28, 30) }; int k = Config.I.IconColour; var tint = Color.FromRgb((byte)(k >> 16), (byte)(k >> 8), (byte)k); Color f1 = style switch { "Transparent" => Color.FromRgb(196, 198, 202), "Tinted" => Color.Multiply(tint, .7f), _ => Color.FromRgb(236, 170, 40) }, f2 = style switch { "Transparent" => Color.FromRgb(240, 240, 242), "Tinted" => tint, _ => Color.FromRgb(255, 206, 80) }; f1.A = 255;
         var c = new Canvas { Width = 38, Height = 38 }; void R(double x, double y, double w, double h, double r, Color q) { var e = new Rectangle { Width = w, Height = h, RadiusX = r, RadiusY = r, Fill = new SolidColorBrush(q) }; Canvas.SetLeft(e, x); Canvas.SetTop(e, y); c.Children.Add(e); } R(8, 10, 12, 9, 2, f1); R(8, 12, 22, 14, 2.5, f1); R(8, 15, 22, 13, 2.5, f2); return new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(11), Background = new SolidColorBrush(back), Child = c };

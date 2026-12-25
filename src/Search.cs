@@ -1,4 +1,4 @@
-using System.Data;
+﻿using System.Data;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Vortice.Mathematics;
@@ -22,15 +22,27 @@ public class Search : Surface
 
     static readonly string[] Order = { "Apps", "Settings", "Files", "Actions", "Clipboard", "Web" };
 
-    public void Toggle(string startFilter = null)
+    /// <summary>Opens on the screen it was asked for on, or the one the mouse is on.</summary>
+    public void Toggle(string startFilter = null, Display on = null)
     {
         if (Visible) { Hide(); return; }
-        App.ClosePopovers(); App.Preview.Hide(); q = ""; caret = 0; all = false; sel = 0; filter = startFilter; files.Clear(); clips.Clear(); scr.Snap(0); scroll = 0; if (OnScreen) HideNow(); (open.K, open.D, height.K, height.D) = (380, 30, 420, 38); open.Snap(0); open.To = 1; Update(); height.Snap(height.To); blink = Clock.Now; N.GetCursorPos(out still); Show(); App.OpenedAt = Clock.Now;
+        App.ClosePopovers(); App.Preview.Hide(); q = ""; caret = 0; all = false; sel = 0; filter = startFilter; files.Clear(); clips.Clear(); scr.Snap(0); scroll = 0; if (OnScreen) HideNow(); Put(on ?? (Config.I.AllScreens ? Under() : Gpu.Main)); (open.K, open.D, height.K, height.D) = (380, 30, 420, 38); open.Snap(0); open.To = 1; Update(); height.Snap(height.To); blink = Clock.Now; N.GetCursorPos(out still); Show(); App.OpenedAt = Clock.Now;
         if (Config.I.SearchClipboard) LoadClips();
     }
+    static Display Under() { N.GetCursorPos(out var p); return Gpu.At(p.X, p.Y); }
+    void Put(Display d) { D = d; Place(d.Mon.L + (int)((d.Mon.W / S - WW - M * 2) / 2 * S), d.Mon.T + (int)((d.Mon.H / S * .20f - M) * S), (int)((WW + M * 2) * S), (int)((560 + M * 2) * S)); }
     public void Demo(string s) { if (!Visible) Toggle(); q = s; caret = s.Length; Changed(); }
     POINT still; bool Moved_() { N.GetCursorPos(out var p); return p.X != still.X || p.Y != still.Y; } // a mouse that just happens to sit there shouldn't pick a row
-    public void AppsLoaded() { if (Visible) Update(); }
+    public void AppsLoaded() { if (Visible) Update(); WarmSoon(); }
+    /// <summary>Gets every app's icon ready in the background, so opening and scrolling the apps never shows them popping in.</summary>
+    public void WarmSoon() { int mine = ++warm; Ui.After(1200, () => Warm(mine)); }
+    int warm; void Warm(int mine)
+    {
+        if (mine != warm) return; if (Apps.Fullscreen) { Ui.After(5000, () => Warm(mine)); return; } // not while a game is running
+        var l = AllApps(); lock (Gpu.Lock) foreach (var f in l) Icons.Prepare(f.IconPath, Px(48), false);
+    }
+    int Px(float s) => s * S <= 96 ? 96 : Icons.Size; // small icons don't need the big picture the dock uses
+    static List<Found> AllApps() => Apps.Known.Where(p => !Regex.IsMatch(p.Value, "uninstall|readme|release notes", RegexOptions.IgnoreCase)).Select(p => AppHit(p.Key, p.Value, 1)).OrderBy(f => f.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
     bool GridMode => q.Length == 0 && filter == "Apps";
 
     protected override bool Message(uint m, IntPtr w, IntPtr l, ref IntPtr r)
@@ -38,7 +50,7 @@ public class Search : Surface
         switch (m)
         {
             case 0x06: if (((long)w & 0xFFFF) == 0 && Visible && !App.Hold && Clock.Now - App.OpenedAt > 250) Hide(); return false;
-            case 0x10: Hide(); return true; // Alt+F4 closes the search box, not Flipside's search for good
+            case 0x10: Hide(); return true; // Alt+F4
             case 0x100 or 0x102 or 0x104 when !Visible: return true;
             case 0x102:
                 char c = (char)w; if (c >= ' ' && c != 127) { if (all) { q = ""; caret = 0; } q = q.Insert(caret, c.ToString()); caret++; Changed(); } return true;
@@ -98,7 +110,7 @@ public class Search : Surface
         var l = new List<Found>(); var t = q.Trim();
         if (t.Length == 0)
         {
-            if (filter == "Apps") l.AddRange(Apps.Known.Where(p => !Regex.IsMatch(p.Value, "uninstall|readme|release notes", RegexOptions.IgnoreCase)).Select(p => AppHit(p.Key, p.Value, 1)).OrderBy(f => f.Title, StringComparer.CurrentCultureIgnoreCase));
+            if (filter == "Apps") l.AddRange(AllApps());
             else if (filter == "Clipboard") l.AddRange(clips);
         }
         else
@@ -179,6 +191,7 @@ public class Search : Surface
         if (GridMode)
         {
             dc.PushAxisAlignedClip(new Vortice.RawRectF(x, y + Head + 2, x + WW, y + h - 6), Vortice.Direct2D1.AntialiasMode.PerPrimitive); float cw = (WW - 28) / Cols;
+            int below = ((int)((scr.V + h) / Cell) + 1) * Cols; for (int i = below; i < Math.Min(found.Count, below + Cols * 5); i++) Icons.Prepare(found[i].IconPath, Px(48), true); // the next five rows
             for (int i = 0; i < found.Count; i++)
             {
                 float gx = x + 14 + i % Cols * cw, gy = y + Head + 10 + i / Cols * Cell - scr.V; if (gy > y + h || gy + Cell < y + Head) continue; int n = i; if (i == sel) Fill(gx + 5, gy, cw - 10, Cell - 6, 13, soft);
@@ -198,9 +211,16 @@ public class Search : Surface
     }
     void Wheel(int d) { float max = GridMode ? Math.Max(0, (found.Count + Cols - 1) / Cols * Cell - (520 - Head - 20)) : Math.Max(0, found.Count * Row - 6 * Row); scr.To = Math.Clamp(scr.To - d / 120f * (GridMode ? Cell : Row), 0, max); Dirty = true; }
     void Clicks(float x, float y, float h) => Region(new RECT((int)((x - 8) * S), (int)((M - 8) * S), (int)((x + WW + 8) * S), (int)((y + h + 14) * S)));
+    int drawn, missing;
+    /// <summary>For testing: opens the apps, scrolls to the end and back, and counts icons that weren't ready when they were drawn.</summary>
+    public void Drive()
+    {
+        drawn = missing = 0; int late = 0, frames = 0, was = 0, step = 0; string first = null; Toggle("Apps"); Tick();
+        void Tick() { frames++; if (missing > was) late++; was = missing; if (step == 12) first = $"{missing} of {drawn}"; if (step >= 12 && step % 4 == 0) Wheel(step < 220 ? -120 : 120); if (++step < 300 && Visible) Ui.After(15, Tick); else { Log.Write($"drive: opening {first} missing, whole run {missing} of {drawn} missing, {late} of {frames} looks had a gap, {found.Count} apps"); if (Visible) Hide(); } }
+    }
     void Icon(Found f, float x, float y, float s)
     {
-        if (f.IconPath != null) { Art.Tile(this, x, y, s, false); var b = Icons.Get(f.IconPath); if (b != null) { Image(b, x, y, s, s); return; } if (f.Type == "Apps") return; }
+        if (f.IconPath != null) { Art.Tile(this, x, y, s, false); var b = Icons.Get(f.IconPath, null, Px(s)); drawn++; if (b != null) { Image(b, x, y, s, s); return; } missing++; if (f.Type == "Apps") return; }
         else FillPublic(x, y, s, s, s * .28f, f.Type == "Files" ? new Color4(.23f, .52f, .93f, .9f) : Theme.Light ? new Color4(.35f, .36f, .4f, .8f) : new Color4(.42f, .43f, .47f, .6f), true);
         Sym(f.Sym ?? "\uE8A5", x + s / 2, y + s / 2, s * .5f, White());
     }
