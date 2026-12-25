@@ -6,7 +6,7 @@ using System.Windows.Controls;
 
 namespace Flipside;
 
-/// <summary>Lets whoever makes Flipside see how many copies are on right now. Every ten minutes it sends a random code, made new each time Flipside starts, and the version. Nothing else. Settings, About, "Count me" switches it off.</summary>
+/// <summary>Lets whoever makes Flipside see how many copies are on right now. Every ten minutes it sends a random code, made new each time Flipside starts, and the version. Nothing else, and nothing at all until the person has said yes in the setup. Settings, About, "Count me" switches it off.</summary>
 public static class Online
 {
     static readonly string Id = Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
@@ -19,7 +19,7 @@ public static class Online
         await Task.Delay(Test != null ? 500 : 20_000);
         while (true)
         {
-            int wait = 600; if (Config.I.CountMe) try { wait = await Say(); } catch { } // no internet, or the server is busy: try again next time
+            int wait = 600; if (Config.I.CountMe && Config.I.CountAsked) try { wait = await Say(); } catch { } // no internet, or the server is busy: try again next time
             await Task.Delay(TimeSpan.FromSeconds(Test != null ? 3 : Math.Clamp(wait, 300, 86400)));
         }
     }
@@ -33,5 +33,5 @@ public static class Online
 
 public partial class SettingsWindow
 {
-    void Counting() => Section("Counting", Row("Count me", "Shows the person who makes Flipside that one more copy is on, and which version. It never says who you are.", Toggle(Config.I.CountMe, v => { Config.I.CountMe = v; Config.Save(); })));
+    void Counting() => Section("Counting", Row("Count me", "Shows the person who makes Flipside that one more copy is on, and which version. It never says who you are.", Toggle(Config.I.CountMe && Config.I.CountAsked, v => { Config.I.CountMe = v; Config.I.CountAsked = true; Config.Save(); })));
 }

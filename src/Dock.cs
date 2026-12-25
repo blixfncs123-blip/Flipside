@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Vortice.Direct2D1;
 using Vortice.Direct3D11;
@@ -30,7 +30,7 @@ public class Dock : Surface
     void Watch()
     {
         bool over = on && Inside || App.Preview.Visible && App.Preview.From == this || App.Popup.Visible && App.Popup.Owner == this || dragItem != null;
-        bool show = Config.I.DockHide switch { "Never" => true, "Always" => over, _ => over || !Apps.Covered(Bounds) };
+        bool show = App.Welcoming == 2 && D.Main || Config.I.DockHide switch { "Never" => true, "Always" => over, _ => over || !Apps.Covered(Bounds) };
         if (show) { leaveAt = 0; want = true; } else if (want) { if (leaveAt == 0) leaveAt = Clock.Now + 350; else if (Clock.Now > leaveAt) want = false; }
         if ((slide.To < .5f) != want) { slide.To = want ? 0 : 1; Dirty = true; }
         if (hot != null && on && Inside && Config.I.Previews && hot.Wins.Count > 0 && !dragging && Clock.Now - hotSince > 420 && (App.Preview.Item != hot || App.Preview.From != this) && !App.Popup.Visible) App.Preview.Open(hot, CenterOf(hot), this);

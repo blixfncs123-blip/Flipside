@@ -7,7 +7,7 @@ namespace Flipside;
 /// <summary>Flipside's own icon, for the bar at the top, the About page and anywhere else it introduces itself.</summary>
 public static class Logo
 {
-    static BitmapSource Read(string name) { using var s = typeof(Logo).Assembly.GetManifestResourceStream(name); var b = BitmapFrame.Create(s, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad); b.Freeze(); return b; }
+    public static BitmapSource Read(string name) { using var s = typeof(Logo).Assembly.GetManifestResourceStream(name); var b = BitmapFrame.Create(s, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad); b.Freeze(); return b; }
     static BitmapSource picture; public static BitmapSource Picture => picture ??= Read("Logo.png");
     static ID2D1Bitmap small;
     /// <summary>The small one for the glass panels. Only ask for it while drawing.</summary>

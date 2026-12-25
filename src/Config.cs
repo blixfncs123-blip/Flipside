@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.Win32;
 using Vortice.Mathematics;
 
@@ -40,6 +40,10 @@ public class Config
     public string WebSearch { get; set; } = "https://www.google.com/search?q=";
     public bool SearchFiles { get; set; } = true;
     public bool SearchClipboard { get; set; } = true;
+    public bool Welcomed { get; set; }                        // the setup has been finished. Missing in settings from 1.02 and older, so those people see it once too
+    public string WelcomedFor { get; set; } = "";             // the version it was finished in
+    public long AwakeSince { get; set; }                      // Keep Awake: when the PC was turned on, 0 for off
+    public bool CountAsked { get; set; }                      // they have said yes or no to being counted. Nothing is sent before they have
     public bool CountMe { get; set; } = true;                // tell the maker that one more copy is on
     public bool ShowInScreenshots { get; set; } = false;
     public string Wallpaper { get; set; } = "";               // "" the normal one, "own:silk", or "video:C:\\clip.mp4"

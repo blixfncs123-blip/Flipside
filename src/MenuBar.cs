@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using Vortice.Mathematics;
 
 namespace Flipside;
@@ -85,6 +85,7 @@ public class MenuBar : Surface
         Ic("media", 32, x => { if (Media.Playing) Bars(x, c); else { Ring(x, 15, 7.4f, c, 1.3f); Sym("\uF5B0", x + .6f, 15, 7.5f, c); } }, () => Pop("media", "media"), Media.Toggle);
         var v = Area("volw", 0, 0, 0, 0); Ic("vol", 34, x => Sym(Sound.Muted || Sound.Level <= .001f ? "\uE74F" : Sound.Level < .34f ? "\uE993" : Sound.Level < .67f ? "\uE994" : "\uE995", x, 15, 15, c), () => Pop("vol", "sound"), () => Sound.Mute(!Sound.Muted));
         hits[^1].Wheel = d => { Sound.Set(Sound.Level + Math.Sign(d) * .02f); App.RedrawAll(); };
+        if (Awake.On) Ic("awake", 32, x => Sym("\uEC32", x, 15, 15, c), () => { App.ClosePopovers(); Awake.Set(false); }); // only there while it's on, a click turns it off
         if (Config.I.TrayIcons)
         {
             var list = Tray.Icons_.Where(i => !i.Hidden && i.Bmp != null).ToList(); float full = list.Count * 27 * tray.V, right = r; k = 0;

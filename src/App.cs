@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Media;
@@ -10,7 +10,7 @@ namespace Flipside;
 public static class App
 {
     public static int UiThread; public static Dock Dock; public static readonly List<Dock> Docks = new(); public static Preview Preview; public static MenuBar Bar; public static readonly List<MenuBar> Bars = new(); public static Popup Popup; public static ControlCenter Control; public static Search Search; public static Hint Hint; public static UpdateCard UpdateCard;
-    public static long Frame;
+    public static long Frame; public static volatile int Welcoming; // the first-time setup: 1 while it starts up, 2 while choosing, so the dock stays in view
     public static long OpenedAt; static bool quit; static IntPtr host; static readonly N.WndProc proc = Proc; static bool wasDown, wasEsc;
     public static bool HideFromCapture => true; public static bool Hold; // Hold: used by the test script to keep panels open
     const string HostClass = "FlipsideHost";
@@ -46,7 +46,7 @@ public static class App
 
         Popup = new Popup(); Preview = new Preview(); Control = new ControlCenter(); Dock = new Dock(Gpu.Main); Docks.Add(Dock); Bar = new MenuBar(Gpu.Main); Bars.Add(Bar); Search = new Search(); Hint = new Hint(); UpdateCard = new UpdateCard();
         Gpu.Main.Start(); Screens(); Sound.Start(); Brightness.Start(); Media.Start(); Radios.Start(); Apps.Start(); Tray.Start(); Online.Start(); Update.Start();
-        WinKey.Start(); WinButtons.Start(); WinAnim.Begin(); SetHotkey(); Live.Apply(); Ui.Every(700, Taskbar.Update); Ui.Every(120, Surface.CheckMouse); Ui.Every(250, Arrange); Ui.After(120, () => { Refresh(); Log.Write("ready"); }); Ui.After(9000, () => Task.Run(() => { GC.Collect(2, GCCollectionMode.Aggressive, true, true); })); // starting up leaves a lot behind
+        WinKey.Start(); WinButtons.Start(); WinAnim.Begin(); SetHotkey(); Live.Apply(); Awake.Start(); Ui.Every(700, Taskbar.Update); Ui.Every(120, Surface.CheckMouse); Ui.Every(250, Arrange); Ui.After(120, () => { Refresh(); Log.Write("ready"); if (!Config.I.Welcomed) Welcome.Open(); }); Ui.After(9000, () => Task.Run(() => { GC.Collect(2, GCCollectionMode.Aggressive, true, true); })); // starting up leaves a lot behind
         if (Config.I.ShowInScreenshots) Ui.After(900, () => ScreenshotMode(true));
     }
     static int loops, msgs;
@@ -94,7 +94,7 @@ public static class App
         var filled = Apps.Filled(); bool full = Apps.Fullscreen = filled.Contains(Gpu.Main), all = Config.I.AllScreens;
         foreach (var d in Gpu.Displays)
         {
-            bool on = (d.Main || all), game = filled.Contains(d); if (game) foreach (var s in new Surface[] { Preview, Popup, Control }) if (s.D == d) s.Hide();
+            bool on = (d.Main || all) && !(d.Main && Welcoming == 1), game = filled.Contains(d); if (game) foreach (var s in new Surface[] { Preview, Popup, Control }) if (s.D == d) s.Hide();
             foreach (var b in Bars) if (b.D == d) { b.Reserve(on && Config.I.MenuBar); /* stays reserved in full-screen games so your windows don't jump around */ if (on && !game && Config.I.MenuBar) b.Show(); else b.Hide(); }
             foreach (var k in Docks) if (k.D == d) { if (on && !game && Config.I.DockOn) k.Show(); else k.Hide(); }
             if (!shotMode) d.Paused = !on || game && !(Search.Visible && Search.D == d);
@@ -134,7 +134,7 @@ public static class App
             if (m == 0x312) { Search.Toggle(); return 0; }
             if (m == 0x4A) { var c = Marshal.PtrToStructure<COPYDATASTRUCT>(l); if (c.dwData == 77) { var s = Marshal.PtrToStringUni(c.lpData, c.cbData / 2); Ui.Post(() => Command(s)); return 1; } }
             if (m == 0x7E) Ui.After(1500, () => Restart());          // resolution changed: start again at the new size
-            if (m is 0x16 or 0x11) { if (m == 0x16) Cleanup(); return 1; }
+            if (m is 0x16 or 0x11) { if (m == 0x16 && w != 0) { Awake.Set(false); Cleanup(); } return 1; }
         }
         catch (Exception e) { Log.Write("host: " + e); }
         return N.DefWindowProc(h, m, w, l);
@@ -168,6 +168,8 @@ public static class App
             case "wallstate": Log.Write($"wallstate [{Config.I.Wallpaper}] problem [{Live.Problem}] {Live.Stats()}"); break;
             case "wallpaper": Live.Choose(arg == "none" ? "" : arg); break;
             case "control": Control.Open(arg.Length > 0 ? arg : "main", "cc", Gpu.Mon.R - 160); break;
+            case "awake": if (arg is "on" or "off") Awake.Set(arg == "on"); Log.Write("awake " + Awake.On); break;
+            case "welcome": if (arg == "state") Log.Write($"welcome {Welcoming} done {Config.I.Welcomed}"); else if (arg == "") Welcome.Open(); else if (arg.StartsWith("shot ")) Welcome.Shot(arg[5..]); else if (arg == "done") Welcome.Shut(); else Welcome.Turn(int.Parse(arg)); break;
             case "close": ClosePopovers(); Search.Hide(); Preview.Hide(); break;
             case "preview": var it = Apps.Items.Find(x => x.Wins.Count > 0 && x.Name.Contains(arg, StringComparison.OrdinalIgnoreCase)); if (it != null) { Preview.Open(it, Gpu.Mon.L + Gpu.Mon.W / 2); } break;
             case "stats": Surface.Times.Clear(); Gpu.CopyMs = 0; loops = msgs = Ui.Fired = 0; Busy(); var before = (Gpu.Frames, Gpu.Skipped, Process.GetCurrentProcess().TotalProcessorTime); Ui.After(3000, () => { var t = Process.GetCurrentProcess(); Log.Write($"stats 3s: frames {Gpu.Frames - before.Frames}, skipped {Gpu.Skipped - before.Skipped}, cpu {(t.TotalProcessorTime - before.TotalProcessorTime).TotalMilliseconds / 30:0.0}% of one core, memory {t.WorkingSet64 >> 20} MB, private {t.PrivateMemorySize64 >> 20} MB, managed {GC.GetTotalMemory(false) >> 20} of {GC.GetGCMemoryInfo().TotalCommittedBytes >> 20} MB, loops {loops}, messages {msgs}, timers {Ui.Fired}, by thread: {Busy()}, copy {Gpu.CopyMs:0} ms, " + string.Join(", ", Surface.Times.Select(k => $"{k.Key} x{k.Value.n} {k.Value.t:0} ms"))); }); break;
@@ -231,7 +233,7 @@ public static class App
 
     // ---------- settings, start-up, leaving ----------
 
-    public static string Version => "1.02";
+    public static string Version => "1.03";
     public static void OpenSettings(string page) => SettingsWindow.Open(page);
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public static bool AtLogin
@@ -239,7 +241,7 @@ public static class App
         get { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("Flipside") != null; }
         set { using var k = Registry.CurrentUser.CreateSubKey(RunKey); if (value) k.SetValue("Flipside", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("Flipside", false); }
     }
-    public static void Quit() { quit = true; N.SetEvent(Gpu.Wake); }
+    public static void Quit() { Awake.Set(false); quit = true; N.SetEvent(Gpu.Wake); }
     public static void Restart(string with = "") { try { Cleanup(); N.DestroyWindow(host); Process.Start(new ProcessStartInfo(Environment.ProcessPath, with) { UseShellExecute = true }); } catch (Exception e) { Log.Write("restart: " + e.Message); } quit = true; }
     static bool cleaned;
     static void Cleanup()

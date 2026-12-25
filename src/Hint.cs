@@ -17,7 +17,7 @@ public class Hint : Surface
 
     void Watch()
     {
-        bool calm = Config.I.MenuBar && !Apps.Fullscreen && !App.Popup.Visible && !App.Search.Visible;
+        bool calm = App.Welcoming == 0 && Config.I.Welcomed && Config.I.MenuBar && !Apps.Fullscreen && !App.Popup.Visible && !App.Search.Visible;
         if (!started) { if (Config.I.WallpaperTip <= 0) return; if (!calm) { born = Clock.Now; return; } if (Clock.Now - born < 2500) return; started = true; until = Clock.Now + 25000; Config.I.WallpaperTip--; Config.Save(); }
         if (Inside) until = Math.Max(until, Clock.Now + 4000);
         bool want = calm && Clock.Now < until; if (want && !Visible) { if (!loading) { loading = true; Task.Run(Load); } here.To = 1; Show(); App.Bar.Dirty = true; Turn(); } else if (!want && Visible) { Hide(); App.Bar.Dirty = true; }

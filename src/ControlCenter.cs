@@ -7,7 +7,7 @@ public class ControlCenter : Surface
 {
     const float U = 68, G = 12, M = 26, Full = U * 4 + G * 3, Wide = U * 2 + G;
     public string Page = "main", Tag; float t; int anchor; readonly Dictionary<string, Spring> press = new();
-    public static readonly (string id, string name)[] Tiles = { ("bt", "Bluetooth"), ("net", "Network"), ("media", "Now Playing"), ("dark", "Dark Mode"), ("night", "Night Light"), ("views", "All Windows"), ("project", "Second Screen"), ("shot", "Screenshot"), ("rec", "Screen Recording"), ("focus", "Focus"), ("bright", "Display"), ("sound", "Sound") };
+    public static readonly (string id, string name)[] Tiles = { ("bt", "Bluetooth"), ("net", "Network"), ("media", "Now Playing"), ("dark", "Dark Mode"), ("night", "Night Light"), ("views", "All Windows"), ("project", "Second Screen"), ("shot", "Screenshot"), ("rec", "Screen Recording"), ("awake", "Keep Awake"), ("focus", "Focus"), ("bright", "Display"), ("sound", "Sound") };
     public ControlCenter() : base("Flipside Control Centre", 0, 0, (int)((Full + M * 2) * Gpu.Scale), 700) { }
     static bool On(string id) => !Config.I.HiddenControls.Contains(id);
 
@@ -30,7 +30,7 @@ public class ControlCenter : Surface
         float h = 0; if (On("bt") || On("net") || On("media")) h += U * 2 + G * 2; if (Row1().Any()) h += U + G; if (Row2().Any() || On("focus")) h += U + G; if (On("bright")) h += U + G; if (On("sound")) h += U + G; return h + 30;
     }
     static IEnumerable<string> Row1() => new[] { "dark", "night", "views", "project" }.Where(On);
-    static IEnumerable<string> Row2() => new[] { "shot", "rec" }.Where(On);
+    static IEnumerable<string> Row2() => new[] { "shot", "rec", "awake" }.Where(On);
     void Resize()
     {
         int w = (int)((Full + M * 2) * S), h = (int)(Height() * S); int right = Page == "main" ? D.Mon.R - (int)(10 * S) : Math.Clamp(anchor + (int)(60 * S), D.Mon.L + w - (int)(M * 2 * S), D.Mon.R - (int)(10 * S));
@@ -96,7 +96,9 @@ public class ControlCenter : Surface
                 Ink(() => { Sym("\uE722", mx, my, 15, fg); foreach (var (i, j) in new[] { (-1, -1), (1, -1), (-1, 1), (1, 1) }) { Line(mx + i * 13, my + j * 12, mx + i * 13, my + j * 6.5f, fg, 1.8f); Line(mx + i * 13, my + j * 12, mx + i * 7.5f, my + j * 12, fg, 1.8f); } });
             }
             if (On("rec")) { Tile("rec", cx, y, U, U, U / 2, false, () => { Hide(); Ui.After(180, Actions.Record); }); float mx = cx + U / 2, my = y + U / 2; Ink(() => { Ring(mx, my, 11.5f, fg, 2); Dot(mx, my, 5.5f, fg); }); cx += U + G; }
-            if (On("focus")) { float fw = x + Full - cx; Tile("focus", cx, y, fw, U, U / 2, false, () => { Hide(); Actions.Notifications(); }); float fx = cx, fy = y; Ink(() => { Dot(fx + 36, fy + U / 2, 19, White(.20f)); Sym("\uE708", fx + 36, fy + U / 2, 18, fg); Text("Focus", fx + 65, fy, fw - 70, U, 14, fg, 600); }); }
+            if (On("awake")) Circle("awake", "\uEC32", Awake.On, Awake.Toggle);
+            if (On("focus") && x + Full - cx < U * 2) Circle("focus", "\uE708", false, () => { Hide(); Actions.Notifications(); });
+            else if (On("focus")) { float fw = x + Full - cx; Tile("focus", cx, y, fw, U, U / 2, false, () => { Hide(); Actions.Notifications(); }); float fx = cx, fy = y; Ink(() => { Dot(fx + 36, fy + U / 2, 19, White(.20f)); Sym("\uE708", fx + 36, fy + U / 2, 18, fg); Text("Focus", fx + 65, fy, fw - 70, U, 14, fg, 600); }); }
             y += U + G;
         }
         if (On("bright")) { Slider("slide-bright", "Display", x, y, Full, "\uEC8A", "\uE706", Brightness.Works ? Brightness.Level : 0, v => Brightness.Set(v), 0, Brightness.Works ? null : "This screen can't be dimmed from Windows"); y += U + G; }

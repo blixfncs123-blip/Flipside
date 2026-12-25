@@ -12,7 +12,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Flipside.ico</ApplicationIcon>
     <AssemblyName>Flipside</AssemblyName>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <RootNamespace>Flipside</RootNamespace>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
@@ -22,7 +22,7 @@
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
   <ItemGroup><Using Include="System.IO" /></ItemGroup>
-  <ItemGroup><EmbeddedResource Include="Logo.png" LogicalName="Logo.png" /><EmbeddedResource Include="LogoSmall.png" LogicalName="LogoSmall.png" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Logo.png" LogicalName="Logo.png" /><EmbeddedResource Include="LogoSmall.png" LogicalName="LogoSmall.png" /><EmbeddedResource Include="LogoTile.png" LogicalName="LogoTile.png" /><EmbeddedResource Include="LogoCream.png" LogicalName="LogoCream.png" /><EmbeddedResource Include="LogoCoral.png" LogicalName="LogoCoral.png" /><EmbeddedResource Include="LogoDot.png" LogicalName="LogoDot.png" /></ItemGroup>
   <ItemGroup>
     <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
     <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />

@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -133,7 +133,7 @@ public partial class SettingsWindow : Window
                 Section("Web", Row("Search with", null, Choice(new[] { "Google", "DuckDuckGo", "Bing", "YouTube" }, c.WebSearch.Contains("duck") ? "DuckDuckGo" : c.WebSearch.Contains("bing") ? "Bing" : c.WebSearch.Contains("youtube") ? "YouTube" : "Google", v => { c.WebSearch = v switch { "DuckDuckGo" => "https://duckduckgo.com/?q=", "Bing" => "https://www.bing.com/search?q=", "YouTube" => "https://www.youtube.com/results?search_query=", _ => "https://www.google.com/search?q=" }; Config.Changed(); }))); break;
             default:
                 var face = new Image { Source = Logo.Picture, Width = 84, Height = 84, Margin = new Thickness(0, 6, 0, 16), HorizontalAlignment = HorizontalAlignment.Center }; RenderOptions.SetBitmapScalingMode(face, BitmapScalingMode.HighQuality); body.Children.Add(face);
-                Section(null, Row("Flipside", "A glass dock, menu bar, control centre and search for Windows 10 and 11.", new TextBlock { Text = "Version " + App.Version, Foreground = Sub }), Row("Its files", "Your settings and a log. They stay on this PC.", Push("Show", () => N.Open("explorer.exe", $"\"{Config.Dir}\""))));
+                Section(null, Row("Flipside", "A glass dock, menu bar, control centre and search for Windows 10 and 11.", new TextBlock { Text = "Version " + App.Version, Foreground = Sub }), Row("Welcome screen", "Set everything up again, and see how it all works.", Push("Open", () => { Close(); Welcome.Open(); })), Row("Its files", "Your settings and a log. They stay on this PC.", Push("Show", () => N.Open("explorer.exe", $"\"{Config.Dir}\""))));
                 Counting(); Complaints();
                 var words = new TextBlock { Foreground = Sub, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, -8, 14, 12) }; var press = new Border(); string shown = "-"; UIElement updates = null;
                 void Fresh() { if (page != "About" || !body.Children.Contains(updates)) return; if (words.Text != Update.Words) words.Text = Update.Words; if (shown != Update.Button) { shown = Update.Button; press.Child = shown == null ? null : Push(shown, Update.Press); } After(200, Fresh); }

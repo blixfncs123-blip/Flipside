@@ -35,7 +35,7 @@ public static class Update
     public static bool JustDone; // this is the first start after an update
     public static void Start()
     {
-        if (JustDone) Ui.After(1500, () => App.UpdateCard.Welcome());
+        if (JustDone && Config.I.Welcomed) Ui.After(1500, () => App.UpdateCard.Welcome());
         Ui.After(30_000, Quiet); Ui.Every(24 * 3600_000, Quiet);
         Ui.After(15_000, () => Task.Run(CleanUp));
     }

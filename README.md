@@ -34,7 +34,7 @@ So far it has only been tested on one gaming PC with an NVIDIA card. On an older
 
 - **Dock** with icons that grow under the mouse, live window previews and drag to reorder
 - **Search**: tap the Windows key (or Alt+Space), type, press Enter. Finds apps, settings, files, clipboard history and does web searches
-- **Control centre**: Bluetooth, Wi-Fi, volume, brightness, media, light and dark mode
+- **Control centre**: Bluetooth, Wi-Fi, volume, brightness, media, light and dark mode, and **Keep Awake**, a cup you click to stop your PC sleeping
 - **Updates**: Flipside tells you when a new version is out, and one click installs it
 - **Window buttons** in red, yellow and green on other apps' windows
 - **Window animations**: windows grow out of the dock and pour back into it
@@ -45,7 +45,7 @@ So far it has only been tested on one gaming PC with an NVIDIA card. On an older
 
 ![The twelve built-in live wallpapers](docs/wallpapers.png)
 
-Every part can be switched off in Flipside's settings (circle at the top left, then **Settings**).
+The first time it opens, a welcome screen lets you pick the layout and shows you how it all works. Every part can be switched off in Flipside's settings (circle at the top left, then **Settings**).
 
 ## Good to know
 
@@ -55,7 +55,7 @@ Every part can be switched off in Flipside's settings (circle at the top left, t
 - Flipside doesn't load anything into other programs, and it hides for full-screen games. It hasn't been tested with every game or anti-cheat, so quit it first if you're worried.
 - It hides the Windows taskbar while it runs and puts it back when it closes, even after a crash.
 - Settings and a small log are kept in `%LOCALAPPDATA%\Flipside`. Web searches just open in your browser. Once a day it asks GitHub which version is newest. That sends nothing about you, and you can switch it off in Settings, under About.
-- While it's on, Flipside tells me every ten minutes that one more copy is running: a random code that changes each time it starts, and its version. That's how I know how many people use it. It doesn't say who you are, your internet address isn't saved, and you can switch it off in Settings, under About (**Count me**).
+- The setup asks if you allow user tracking. Nothing is sent until you answer, or if you say no. If you say yes, Flipside tells me every ten minutes that one more copy is running: a random code that changes each time it starts, and its version. That's how I know how many people use it. It doesn't say who you are, your internet address isn't saved, and you can change your mind in Settings, under About (**Count me**).
 - If you send a complaint from Settings, under About, I get the words you write, your Flipside version and your Windows version. Nothing else is saved.
 
 ## Remove it
