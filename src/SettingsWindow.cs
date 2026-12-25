@@ -80,7 +80,7 @@ public partial class SettingsWindow : Window
         var right = new DockPanel(); Grid.SetColumn(right, 1); var head = new StackPanel { Orientation = Orientation.Horizontal, Height = 52, Margin = new Thickness(18, 4, 0, 0) }; var nav = new Border { CornerRadius = new CornerRadius(16), Height = 32, Background = CardB, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) }; var ns = new StackPanel { Orientation = Orientation.Horizontal }; ns.Children.Add(Nav("\uE76B", -1)); ns.Children.Add(new Rectangle { Width = 1, Height = 16, Fill = LineB }); ns.Children.Add(Nav("\uE76C", 1)); nav.Child = ns; head.Children.Add(nav); head.Children.Add(title); DockPanel.SetDock(head, System.Windows.Controls.Dock.Top); right.Children.Add(head); right.Children.Add(sv); g.Children.Add(right); Content = g; BuildSide();
     }
     static void Unhook(FrameworkElement e) { if (e.Parent is Panel p) p.Children.Remove(e); }
-    internal static readonly FontFamily Sym = new("Segoe Fluent Icons");
+    internal static readonly FontFamily Sym = new(Win.Icons);
     Button Nav(string s, int d) { var b = Flat(new TextBlock { Text = s, FontFamily = Sym, FontSize = 12, Foreground = Sub, HorizontalAlignment = HorizontalAlignment.Center }, () => { if (hi + d >= 0 && hi + d < hist.Count) { hi += d; Show_(hist[hi]); } }); b.Width = 36; b.ToolTip = d < 0 ? "Back" : "Forward"; return b; }
     internal static Button Flat(object content, Action a)
     {
@@ -133,7 +133,7 @@ public partial class SettingsWindow : Window
                 Section("Web", Row("Search with", null, Choice(new[] { "Google", "DuckDuckGo", "Bing", "YouTube" }, c.WebSearch.Contains("duck") ? "DuckDuckGo" : c.WebSearch.Contains("bing") ? "Bing" : c.WebSearch.Contains("youtube") ? "YouTube" : "Google", v => { c.WebSearch = v switch { "DuckDuckGo" => "https://duckduckgo.com/?q=", "Bing" => "https://www.bing.com/search?q=", "YouTube" => "https://www.youtube.com/results?search_query=", _ => "https://www.google.com/search?q=" }; Config.Changed(); }))); break;
             default:
                 var face = new Image { Source = Logo.Picture, Width = 84, Height = 84, Margin = new Thickness(0, 6, 0, 16), HorizontalAlignment = HorizontalAlignment.Center }; RenderOptions.SetBitmapScalingMode(face, BitmapScalingMode.HighQuality); body.Children.Add(face);
-                Section(null, Row("Flipside", "A glass dock, menu bar, control centre and search for Windows 11.", new TextBlock { Text = "Version " + App.Version, Foreground = Sub }), Row("Its files", "Your settings and a log. They stay on this PC.", Push("Show", () => N.Open("explorer.exe", $"\"{Config.Dir}\""))));
+                Section(null, Row("Flipside", "A glass dock, menu bar, control centre and search for Windows 10 and 11.", new TextBlock { Text = "Version " + App.Version, Foreground = Sub }), Row("Its files", "Your settings and a log. They stay on this PC.", Push("Show", () => N.Open("explorer.exe", $"\"{Config.Dir}\""))));
                 Counting(); Complaints();
                 var words = new TextBlock { Foreground = Sub, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, -8, 14, 12) }; var press = new Border(); string shown = "-"; UIElement updates = null;
                 void Fresh() { if (page != "About" || !body.Children.Contains(updates)) return; if (words.Text != Update.Words) words.Text = Update.Words; if (shown != Update.Button) { shown = Update.Button; press.Child = shown == null ? null : Push(shown, Update.Press); } After(200, Fresh); }

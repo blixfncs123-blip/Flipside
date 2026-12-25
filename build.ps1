@@ -1,4 +1,4 @@
-# Builds dist\Flipside.exe: one file that runs on any 64-bit Windows 11 PC, with nothing else to install.
+# Builds dist\Flipside.exe: one file that runs on any 64-bit Windows 10 (2004 or newer) or Windows 11 PC, with nothing else to install.
 # Not compressed on purpose: a compressed file uses more than twice the memory while it runs.
 # Needs the .NET 10 SDK: https://dotnet.microsoft.com/download
 $here = Split-Path $MyInvocation.MyCommand.Path

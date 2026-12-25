@@ -195,7 +195,7 @@ public static class Actions
         catch (Exception e) { Log.Write("night light: " + e.Message); }
         N.Open("ms-settings:nightlight");
     }
-    public static void TaskView() => N.Keys(0x5B, 0x09); public static void Project() => N.Keys(0x5B, 0x50); public static void Desktop() => N.Keys(0x5B, 0x44); public static void Notifications() => N.Keys(0x5B, 0x4E);
+    public static void TaskView() => N.Keys(0x5B, 0x09); public static void Project() => N.Keys(0x5B, 0x50); public static void Desktop() => N.Keys(0x5B, 0x44); public static void Notifications() => N.Keys(0x5B, Win.Ten ? 0x41 : 0x4E);
     public static void Record() => N.Keys(0x5B, 0x10, 0x52); public static void Screenshot() => N.Open("ms-screenclip:"); public static void Lock() => N.LockWorkStation(); public static void Sleep() => Task.Run(() => N.SetSuspendState(false, false, false));
     static void Ask(string q, Action yes) { var t = new Thread(() => { if (System.Windows.MessageBox.Show(q, "Flipside", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Question, System.Windows.MessageBoxResult.Cancel, System.Windows.MessageBoxOptions.DefaultDesktopOnly) == System.Windows.MessageBoxResult.OK) yes(); }) { IsBackground = true }; t.SetApartmentState(ApartmentState.STA); t.Start(); }
     public static void EmptyTrash() => Ask("Permanently delete everything in the Recycle Bin? You can't undo this.", () => N.SHEmptyRecycleBin(0, null, 1));

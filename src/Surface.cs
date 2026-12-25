@@ -247,7 +247,7 @@ public abstract class Surface
     static IDWriteTextFormat Format_(float size, int weight, int align, bool icon)
     {
         if (formats.TryGetValue((size, weight, align, icon), out var f)) return f;
-        f = Gpu.DW.CreateTextFormat(icon ? "Segoe Fluent Icons" : "Segoe UI Variable Text", (FontWeight)weight, Vortice.DirectWrite.FontStyle.Normal, size);
+        f = Gpu.DW.CreateTextFormat(icon ? Win.Icons : Win.Text, (FontWeight)weight, Vortice.DirectWrite.FontStyle.Normal, size);
         f.TextAlignment = align == 0 ? TextAlignment.Leading : align == 1 ? TextAlignment.Center : TextAlignment.Trailing;
         f.ParagraphAlignment = ParagraphAlignment.Center; f.WordWrapping = WordWrapping.NoWrap;
         if (!icon) { using var sign = Gpu.DW.CreateEllipsisTrimmingSign(f); f.SetTrimming(new Trimming { Granularity = TrimmingGranularity.Character }, sign); }

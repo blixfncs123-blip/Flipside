@@ -2,7 +2,7 @@
 
 # Flipside
 
-A glass desktop for Windows 11: a dock, a menu bar, search, a control centre, live wallpapers and Mac-style window animations. Free and open source.
+A glass desktop for Windows 10 and 11: a dock, a menu bar, search, a control centre, live wallpapers and Mac-style window animations. Free and open source.
 
 ![Dock and search](docs/hero.png)
 
@@ -19,7 +19,7 @@ To close it, click the circle at the top left and choose **Quit Flipside**. Your
 
 | | |
 |---|---|
-| **Windows** | Windows 11, 64-bit. Windows 10 isn't supported |
+| **Windows** | Windows 11, or Windows 10 version 2004 or newer, 64-bit. Windows 10 support is new and hasn't been tried on a real Windows 10 PC yet |
 | **Processor** | 64-bit Intel or AMD. ARM PCs haven't been tested |
 | **Graphics** | Any card or built-in graphics with DirectX 11 |
 | **Memory** | Uses about 200 to 300 MB. 8 GB or more in the PC is recommended |

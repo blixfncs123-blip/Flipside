@@ -151,7 +151,7 @@ public static class WinButtons
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
         {
             float b = s.Column[y * 3], g = s.Column[y * 3 + 1], R = s.Column[y * 3 + 2], a = 1;
-            if (!s.Zoomed) { if (x >= w - 1) a = 0; float rr = 8 * k, ex = x + .5f - (w - rr), ey = rr - y - .5f; if (ex > 0 && ey > 0) a = Math.Min(a, Math.Clamp(rr - .5f - MathF.Sqrt(ex * ex + ey * ey), 0, 1)); }
+            if (!s.Zoomed) { if (x >= w - 1) a = 0; float rr = Win.Corner * k, ex = x + .5f - (w - rr), ey = rr - y - .5f; if (ex > 0 && ey > 0) a = Math.Min(a, Math.Clamp(rr - .5f - MathF.Sqrt(ex * ex + ey * ey), 0, 1)); }
             for (int i = 0; i < 3; i++)
             {
                 if (plain && i > 0) break; float ox = plain ? w / 2f : cx + i * gap, dx = x + .5f - ox, dy = y + .5f - cy; if (Math.Abs(dx) > r + 1 || Math.Abs(dy) > r + 1) continue;

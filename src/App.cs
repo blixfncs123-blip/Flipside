@@ -25,6 +25,7 @@ public static class App
         var running = N.FindWindow(HostClass, null);
         if (running != 0) return Tell(running, a.Length > 0 ? string.Join(" ", a) : "settings");
         if (a.Length > 0 && a[0] == "quit") return 0;
+        if (Win.TooOld) { System.Windows.MessageBox.Show("Flipside needs Windows 11, or Windows 10 version 2004 or newer. Run Windows Update, then try again.", "Flipside"); return 1; }
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { Log.Write("crash: " + e.ExceptionObject); };
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write("task: " + e.Exception.Message); e.SetObserved(); };
         try { Start(); } catch (Exception e) { Log.Write("start failed: " + e); Cleanup(); System.Windows.MessageBox.Show("Flipside couldn't start.\n\n" + e.Message, "Flipside"); return 1; }
@@ -162,7 +163,7 @@ public static class App
             case "drop": Dock.LoseGrab(); break;
             case "hint": Hint.Test(arg); break;
             case "update": if (arg == "state") Log.Write($"update {Update.Now}: {Update.Words}"); else if (arg.StartsWith("card ")) UpdateCard.Test(arg[5..]); else if (arg == "look") Update.Quiet(); else Update.Press(); break;
-            case "hintpic" or "dockpic" or "updatepic": { (byte[] px, int w, int h) hp; lock (Gpu.Lock) hp = (cmd == "dockpic" ? (Surface)Dock : cmd == "updatepic" ? UpdateCard : Hint).Snapshot(); var he = new PngBitmapEncoder(); he.Frames.Add(BitmapFrame.Create(BitmapSource.Create(hp.w, hp.h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32, null, hp.px, hp.w * 4))); using var hf = File.Create(arg); he.Save(hf); break; } // only the note or the dock itself
+            case "hintpic" or "previewpic" or "dockpic" or "updatepic" or "controlpic" or "searchpic" or "barpic": { (byte[] px, int w, int h) hp; lock (Gpu.Lock) hp = (cmd switch { "previewpic" => (Surface)Preview, "dockpic" => Dock, "updatepic" => UpdateCard, "controlpic" => Control, "searchpic" => Search, "barpic" => Bar, _ => Hint }).Snapshot(); var he = new PngBitmapEncoder(); he.Frames.Add(BitmapFrame.Create(BitmapSource.Create(hp.w, hp.h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32, null, hp.px, hp.w * 4))); using var hf = File.Create(arg); he.Save(hf); break; } // only the note or the dock itself
             case "motion": Config.I.WallpaperMotion = arg == "on"; Live.Apply(); break; // for testing, not saved
             case "wallstate": Log.Write($"wallstate [{Config.I.Wallpaper}] problem [{Live.Problem}] {Live.Stats()}"); break;
             case "wallpaper": Live.Choose(arg == "none" ? "" : arg); break;
@@ -230,7 +231,7 @@ public static class App
 
     // ---------- settings, start-up, leaving ----------
 
-    public static string Version => "1.01";
+    public static string Version => "1.02";
     public static void OpenSettings(string page) => SettingsWindow.Open(page);
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public static bool AtLogin

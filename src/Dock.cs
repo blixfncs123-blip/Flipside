@@ -317,6 +317,7 @@ public class WinCapture : IDisposable
     public static WinCapture For(IntPtr hwnd, Action changed)
     {
         if (N.IsIconic(hwnd)) return null; // minimised windows have no picture to show
+        if (Win.Ten) return Ask(hwnd, changed);
         try
         {
             if (dev == null) { if (CreateDirect3D11DeviceFromDXGIDevice(Gpu.Dxgi.NativePointer, out var p) != 0) return null; dev = WinRT.MarshalInterface<IDirect3DDevice>.FromAbi(p); Marshal.Release(p); }
@@ -326,6 +327,28 @@ public class WinCapture : IDisposable
             c.ses.StartCapture(); return c;
         }
         catch (Exception e) { Log.Write("preview: " + e.Message); return null; }
+    }
+    [DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+    /// <summary>Windows 10 draws a yellow frame round any window that is being captured, so there the window is asked for its own picture instead, a few times a second.</summary>
+    static WinCapture Ask(IntPtr h, Action changed)
+    {
+        var c = new WinCapture { changed = changed }; new Thread(() => { try { while (!c.dead && N.IsWindow(h) && !N.IsIconic(h)) { c.Take(h); Thread.Sleep(300); } } catch (Exception e) { Log.Write("preview: " + e.Message); } }) { IsBackground = true, Name = "preview" }.Start(); return c;
+    }
+    unsafe void Take(IntPtr hwnd)
+    {
+        if (!N.GetWindowRect(hwnd, out var o) || o.W < 8 || o.H < 8) return; var f = N.Frame(hwnd); int x = Math.Max(0, f.L - o.L), y = Math.Max(0, f.T - o.T), nw = Math.Min(f.W, o.W - x), nh = Math.Min(f.H, o.H - y); if (nw < 8 || nh < 8) return;
+        var bi = new BITMAPINFOHEADER { biSize = 40, biWidth = o.W, biHeight = -o.H, biPlanes = 1, biBitCount = 32 }; var dc = N.CreateCompatibleDC(0); var bmp = N.CreateDIBSection(dc, ref bi, 0, out var bits, 0, 0); if (bmp == 0) { N.DeleteDC(dc); return; } var was = N.SelectObject(dc, bmp); bool ok = false;
+        try
+        {
+            if (!PrintWindow(hwnd, dc, 2)) return; var p = (uint*)bits; for (long i = 0, n = (long)o.W * o.H; i < n; i++) p[i] |= 0xFF000000;
+            lock (Gpu.Lock)
+            {
+                if (dead) return; if (tex == null || w != nw || h != nh) { Srv?.Dispose(); tex?.Dispose(); w = nw; h = nh; tex = Gpu.Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 0, BindFlags.ShaderResource | BindFlags.RenderTarget, ResourceUsage.Default, CpuAccessFlags.None, 1, 0, ResourceOptionFlags.GenerateMips)); Srv = Gpu.Dev.CreateShaderResourceView(tex); }
+                Gpu.Ctx.UpdateSubresource(tex, 0, null, (IntPtr)(p + (long)y * o.W + x), (uint)(o.W * 4), 0); Gpu.Ctx.GenerateMips(Srv); ok = true;
+            }
+        }
+        finally { N.SelectObject(dc, was); N.DeleteObject(bmp); N.DeleteDC(dc); }
+        if (ok) Ui.Post(changed);
     }
     void Frame(Direct3D11CaptureFramePool s)
     {
