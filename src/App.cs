@@ -43,7 +43,7 @@ public static class App
 
         Popup = new Popup(); Preview = new Preview(); Control = new ControlCenter(); Dock = new Dock(); Bar = new MenuBar(); Search = new Search();
         Gpu.Cares = r => { foreach (var s in Surface.All) if (s.OnScreen && s.UsesBackdrop && r.Hits(s == Dock ? new RECT(Dock.Bounds.L - Gpu.Mon.L - 20, Dock.Bounds.T - Gpu.Mon.T - 20, Dock.Bounds.R - Gpu.Mon.L + 20, Gpu.Mon.H) : new RECT(s.X - Gpu.Mon.L, s.Y - Gpu.Mon.T, s.X - Gpu.Mon.L + s.W, s.Y - Gpu.Mon.T + s.H))) return true; return false; };
-        Gpu.StartCapture(); Sound.Start(); Brightness.Start(); Media.Start(); Radios.Start(); Apps.Start(); Tray.Start();
+        Gpu.StartCapture(); Sound.Start(); Brightness.Start(); Media.Start(); Radios.Start(); Apps.Start(); Tray.Start(); Online.Start();
         WinKey.Start(); WinButtons.Start(); WinAnim.Begin(); SetHotkey(); Live.Apply(); Ui.Every(700, Taskbar.Update); Ui.Every(250, Arrange); Ui.After(120, () => { Refresh(); Log.Write("ready"); });
         if (Config.I.ShowInScreenshots) Ui.After(900, () => ScreenshotMode(true));
     }

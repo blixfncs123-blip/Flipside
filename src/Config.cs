@@ -34,6 +34,7 @@ public class Config
     public string WebSearch { get; set; } = "https://www.google.com/search?q=";
     public bool SearchFiles { get; set; } = true;
     public bool SearchClipboard { get; set; } = true;
+    public bool CountMe { get; set; } = true;                // tell the maker that one more copy is on
     public bool ShowInScreenshots { get; set; } = false;
     public string Wallpaper { get; set; } = "";               // "" the normal one, "own:snow", or "video:C:\\clip.mp4"
     public List<string> Videos { get; set; } = new();
