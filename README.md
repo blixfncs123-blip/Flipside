@@ -63,7 +63,7 @@ Every part can be switched off in Flipside's settings (circle at the top left, t
 - Some apps draw their own window buttons and keep them.
 - Flipside doesn't load anything into other programs, and it hides for full-screen games. It hasn't been tested with every game or anti-cheat, so quit it first if you're worried.
 - It hides the Windows taskbar while it runs and puts it back when it closes, even after a crash.
-- Settings and a small log are kept in `%LOCALAPPDATA%\Flipside`. Version 1.0 sends nothing anywhere; web searches just open in your browser. The beta also asks GitHub once a day which version is newest. It sends nothing about you, and you can switch it off in Settings, under About.
+- Settings and a small log are kept in `%LOCALAPPDATA%\Flipside`. Web searches just open in your browser. If you send a complaint from Settings, under About, I get the words you write, your Flipside version and your Windows version. Nothing else is saved. The beta also asks GitHub once a day which version is newest. It sends nothing about you, and you can switch it off in Settings, under About.
 
 ## Remove it
 

@@ -120,7 +120,7 @@ public class MenuBar : Surface
         switch (id)
         {
             case "logo":
-                return new() { new(Update.Now == Update.Step.Ready ? "Update Flipside…" : "About Flipside", () => App.OpenSettings("About")), new("Wallpapers…", () => App.OpenSettings("Wallpaper")), L, new("Settings…", () => App.OpenSettings("Appearance")), new("Windows Settings…", () => N.Open("ms-settings:")), new("Task Manager", () => N.Open("taskmgr.exe")), L,
+                return new() { new(Update.Now == Update.Step.Ready ? "Update Flipside…" : "About Flipside", () => App.OpenSettings("About")), new("Wallpapers…", () => App.OpenSettings("Wallpaper")), L, new("Settings…", () => App.OpenSettings("Appearance")), new("Report a problem…", () => App.OpenSettings("About")), new("Windows Settings…", () => N.Open("ms-settings:")), new("Task Manager", () => N.Open("taskmgr.exe")), L,
                     new("Sleep", Actions.Sleep), new("Restart…", Actions.Restart), new("Shut Down…", Actions.ShutDown), L, new("Lock Screen", Actions.Lock, "Win+L"), L, new("Quit Flipside", App.Quit) };
             case "app":
                 var it = Apps.ActiveApp; return new() { new("New Window", () => { if (it != null) Apps.Start(it); }) { Off = it == null }, L, new("Hide " + Apps.ActiveName, () => { foreach (var q in it?.Wins.ToArray() ?? Array.Empty<IntPtr>()) N.ShowWindowAsync(q, 6); }) { Off = it == null }, new("Show Desktop", Actions.Desktop, "Win+D"), L, new("Quit " + Apps.ActiveName, () => { foreach (var q in it.Wins.ToArray()) N.PostMessage(q, 0x10, 0, 0); }) { Off = it == null } };

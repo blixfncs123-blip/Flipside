@@ -15,7 +15,7 @@ using Path = System.IO.Path;
 namespace Flipside;
 
 /// <summary>The settings window. It runs on its own thread so the dock never stutters while it's open.</summary>
-public class SettingsWindow : Window
+public partial class SettingsWindow : Window
 {
     static SettingsWindow win; static Dispatcher disp;
     public static void Open(string page)
@@ -134,6 +134,7 @@ public class SettingsWindow : Window
             default:
                 var face = new Image { Source = Logo.Picture, Width = 84, Height = 84, Margin = new Thickness(0, 6, 0, 16), HorizontalAlignment = HorizontalAlignment.Center }; RenderOptions.SetBitmapScalingMode(face, BitmapScalingMode.HighQuality); body.Children.Add(face);
                 Section(null, Row("Flipside", "A glass dock, menu bar, control centre and search for Windows 11.", new TextBlock { Text = "Version " + App.Version, Foreground = Sub }), Row("Its files", "Your settings and a log. They stay on this PC.", Push("Show", () => N.Open("explorer.exe", $"\"{Config.Dir}\""))));
+                Complaints();
                 var words = new TextBlock { Foreground = Sub, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(14, -8, 14, 12) }; var press = new Border(); string shown = "-"; UIElement updates = null;
                 void Fresh() { if (page != "About" || !body.Children.Contains(updates)) return; if (words.Text != Update.Words) words.Text = Update.Words; if (shown != Update.Button) { shown = Update.Button; press.Child = shown == null ? null : Push(shown, Update.Press); } After(200, Fresh); }
                 Section("Updates", Stack(Row("Newer versions", null, press), words), Row("Look for new versions", "Asks GitHub once a day which version is newest. Nothing is installed until you press Update.", Toggle(c.LookForUpdates, v => { c.LookForUpdates = v; Config.Save(); }))); updates = body.Children[^1]; Fresh(); break;
