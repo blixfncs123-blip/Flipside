@@ -15,7 +15,7 @@ using Path = System.IO.Path;
 namespace Flipside;
 
 /// <summary>The settings window. It runs on its own thread so the dock never stutters while it's open.</summary>
-public class SettingsWindow : Window
+public partial class SettingsWindow : Window
 {
     static SettingsWindow win; static Dispatcher disp;
     public static void Open(string page)
@@ -122,7 +122,7 @@ public class SettingsWindow : Window
                 Section(null, Row("Shortcut", App.KeyOk ? "Opens search from anywhere." : "Another program is using this shortcut. Try a different one.", Choice(new[] { "Alt+Space", "Ctrl+Space", "Ctrl+Shift+Space", "Win+Shift+Space", "Off" }, c.SearchKey, v => { c.SearchKey = v; Config.Changed(); })), Row("Windows key opens search", "Tap it on its own. Shortcuts like Win+E still work.", Toggle(c.WinKeySearch, v => { c.WinKeySearch = v; Config.Changed(); })), Row("Search files", "Uses Windows' own index of your user folder.", Toggle(c.SearchFiles, v => { c.SearchFiles = v; Config.Changed(); })), Row("Search clipboard history", "Only if clipboard history is on in Windows (Win+V).", Toggle(c.SearchClipboard, v => { c.SearchClipboard = v; Config.Changed(); })));
                 Section("Web", Row("Search with", null, Choice(new[] { "Google", "DuckDuckGo", "Bing", "YouTube" }, c.WebSearch.Contains("duck") ? "DuckDuckGo" : c.WebSearch.Contains("bing") ? "Bing" : c.WebSearch.Contains("youtube") ? "YouTube" : "Google", v => { c.WebSearch = v switch { "DuckDuckGo" => "https://duckduckgo.com/?q=", "Bing" => "https://www.bing.com/search?q=", "YouTube" => "https://www.youtube.com/results?search_query=", _ => "https://www.google.com/search?q=" }; Config.Changed(); }))); break;
             default:
-                Section(null, Row("Flipside", "A glass dock, menu bar, control centre and search for Windows 11.", new TextBlock { Text = "Version 1.0", Foreground = Sub }), Row("Its files", "Your settings and a log. Nothing is ever sent anywhere.", Push("Show", () => N.Open("explorer.exe", $"\"{Config.Dir}\"")))); break;
+                Section(null, Row("Flipside", "A glass dock, menu bar, control centre and search for Windows 11.", new TextBlock { Text = "Version 1.0", Foreground = Sub }), Row("Its files", "Your settings and a log. They stay on this PC.", Push("Show", () => N.Open("explorer.exe", $"\"{Config.Dir}\"")))); Complaints(); break;
         }
     }
     DispatcherTimer soft; void Soft() { Ui.Post(App.RedrawAll); if (soft == null) { soft = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) }; soft.Tick += (_, _) => { soft.Stop(); Config.Save(); }; } soft.Stop(); soft.Start(); }
