@@ -110,7 +110,7 @@ public abstract class Surface
     /// <summary>Called now and then: lets go of the memory of a panel that has been closed for a while.</summary>
     public void Rest()
     {
-        if (OnScreen || resting || Clock.Now - hiddenAt < 5000) return;
+        if (OnScreen || resting || Film.On || Clock.Now - hiddenAt < 5000) return;
         lock (Gpu.Lock) { resting = true; foreach (var l in layers) l.Free(); layers.Clear(); Buffers(Small, Small); }
     }
 
@@ -124,14 +124,15 @@ public abstract class Surface
             W = w; H = h;
             if (!resting) lock (Gpu.Lock) Buffers(w, h);
         }
-        N.SetWindowPos(Hwnd, Behind ? 0 : N.TOPMOST, x, y, w, h, N.SWP_NOACTIVATE | (Behind ? N.SWP_NOZORDER : 0)); Dirty = true;
+        if (!Film.On) N.SetWindowPos(Hwnd, Behind ? 0 : N.TOPMOST, x, y, w, h, N.SWP_NOACTIVATE | (Behind ? N.SWP_NOZORDER : 0)); Dirty = true;
     }
 
     public virtual void Show()
     {
         if (Visible) return;
-        if (UsesBackdrop) lock (Gpu.Lock) D.CatchUp();
+        if (UsesBackdrop && !Film.On) lock (Gpu.Lock) D.CatchUp();
         Closing = false; Visible = true; Dirty = true; Render(1 / 60f);
+        if (Film.On) return;
         N.SetWindowPos(Hwnd, Behind ? 0 : N.TOPMOST, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_SHOW | N.SWP_NOACTIVATE | (Behind ? N.SWP_NOZORDER : 0));
         if (TakesFocus) N.Focus(Hwnd);
     }
@@ -192,7 +193,7 @@ public abstract class Surface
                 if (l.Flat != null) Gpu.Dc.DrawBitmap(l.Flat, null, 1, InterpolationMode.NearestNeighbor, null, null); else Gpu.Dc.DrawImage(l.C);
                 Gpu.Dc.EndDraw(); Gpu.Dc.Target = null;
             }
-            sc.Present(0);
+            if (!Film.On) sc.Present(0);
             if (redraw) last = new List<Hit>(hits);
             var name = GetType().Name + (D.Main ? "" : " 2") + (redraw ? " full" : " glass"); Times.TryGetValue(name, out var tm); Times[name] = (tm.n + 1, tm.t + System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
         }
@@ -378,10 +379,10 @@ public abstract class Surface
     public void Leave() { if (!Inside) return; Inside = false; Mx = My = -1; SetHot(null); Left(); Dirty = true; }
     public ID3D11Texture2D Buffer() => sc.GetBuffer<ID3D11Texture2D>(0);
     static POINT? pretend; protected static POINT Cursor { get { if (pretend is { } q) return q; N.GetCursorPos(out var p); return p; } }
-    public void PokeDrag(float x1, float x2, float y)
+    public void PokeDrag(float x1, float x2, float y, bool down = false)
     {
-        int sx = X, sy = Y; void Pretend(float x) => pretend = new POINT { X = sx + (int)(x * S), Y = sy + (int)(y * S) }; Pretend(x1);
-        IntPtr At_(float x) => (IntPtr)(((int)(y * S) << 16) | ((int)(x * S) & 0xFFFF)); Inside = true; Mouse(0x200, 0, At_(x1)); Mouse(0x201, 0, At_(x1));
+        int sx = X, sy = Y; void Pretend(float x) => pretend = new POINT { X = sx + (int)((down ? y : x) * S), Y = sy + (int)((down ? x : y) * S) }; Pretend(x1);
+        IntPtr At_(float x) => (IntPtr)(((int)((down ? x : y) * S) << 16) | ((int)((down ? y : x) * S) & 0xFFFF)); Inside = true; Mouse(0x200, 0, At_(x1)); Mouse(0x201, 0, At_(x1));
         for (int i = 1; i <= 12; i++) { int n = i; Ui.After(i * 25, () => { Pretend(x1 + (x2 - x1) * n / 12); Mouse(0x200, 0, At_(x1 + (x2 - x1) * n / 12)); if (n == 12) { Mouse(0x202, 0, At_(x2)); pretend = null; } }); }
     }
     public bool Contains(int sx, int sy) => Visible && sx >= X && sy >= Y && sx < X + W && sy < Y + H;
@@ -390,29 +391,30 @@ public abstract class Surface
     protected static Color4 Rgb(int hex, float a = 1) => new(((hex >> 16) & 255) / 255f, ((hex >> 8) & 255) / 255f, (hex & 255) / 255f, a);
 }
 
-/// <summary>The time everything animates by, in milliseconds.</summary>
-public static class Clock { public static long Now => Environment.TickCount64; }
-
 /// <summary>Runs work on the drawing thread, plus simple repeating timers.</summary>
 public static class Ui
 {
     static readonly ConcurrentQueue<Action> q = new();
     static readonly List<(long at, int every, Action a)> timers = new();
+    /// <summary>To the millisecond. Windows' everyday clock only moves every 16 ms, so waiting by it means waking up, seeing the old time and going round again.</summary>
+    static long Now => Clock.Film >= 0 ? Clock.Film : System.Diagnostics.Stopwatch.GetTimestamp() / (System.Diagnostics.Stopwatch.Frequency / 1000);
     public static void Post(Action a) { q.Enqueue(a); N.SetEvent(Gpu.Wake); }
-    public static void Every(int ms, Action a) => timers.Add((Clock.Now + ms, ms, a));
-    public static void After(int ms, Action a) { if (Environment.CurrentManagedThreadId == App.UiThread) timers.Add((Clock.Now + ms, 0, a)); else Post(() => After(ms, a)); }
+    /// <summary>Regular jobs share the same ticks, 50 ms apart, so the app wakes up once for several of them and sleeps in between.</summary>
+    static long Tick(long now, int ms) => ms < 100 ? now + ms : (now + ms + 25) / 50 * 50;
+    public static void Every(int ms, Action a) => timers.Add((Tick(Now, ms), ms, a));
+    public static void After(int ms, Action a) { if (Environment.CurrentManagedThreadId == App.UiThread) timers.Add((Now + ms, 0, a)); else Post(() => After(ms, a)); }
     public static int Fired;
     static void Safe(Action a) { try { a(); } catch (Exception e) { Log.Write("ui " + e); } }
     public static int Run()
     {
         while (q.TryDequeue(out var a)) Safe(a);
-        long now = Clock.Now; long next = now + 1000;
+        long now = Now; long next = now + 1000;
         for (int i = 0; i < timers.Count; i++)
         {
             var t = timers[i];
-            if (t.at <= now) { Fired++; if (t.every > 0) timers[i] = (now + t.every, t.every, t.a); else timers.RemoveAt(i--); Safe(t.a); }
+            if (t.at <= now + 1) { Fired++; if (t.every > 0) timers[i] = (Tick(now, t.every), t.every, t.a); else timers.RemoveAt(i--); Safe(t.a); }
         }
         foreach (var t in timers) next = Math.Min(next, t.at);
-        return (int)Math.Clamp(next - Clock.Now, 1, 1000);
+        return (int)Math.Clamp(next - Now, 1, 1000);
     }
 }

@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -15,12 +15,13 @@ namespace Flipside;
 
 /// <summary>
 /// What people see the first time Flipside opens: it starts up, asks how everything should be laid out, then shows how to use it.
+/// After an update it starts up the same way, then only shows what's new (News.cs).
 /// The real dock and bar sit on top of this window, so every choice can be seen straight away.
 /// </summary>
 public sealed class Welcome : Window
 {
     static Welcome win;
-    public static void Open() => K.Run(() => { if (win != null) { win.Activate(); return; } try { App.Welcoming = 1; Ui.Post(App.Refresh); win = new Welcome(); win.Show(); win.Activate(); } catch (Exception e) { Log.Write("welcome: " + e); win = null; App.Welcoming = 0; Ui.Post(App.Refresh); } });
+    public static void Open(bool news = false) => K.Run(() => { if (win != null) { win.Activate(); return; } try { App.Welcoming = 1; Ui.Post(App.Refresh); win = new Welcome(news); win.Show(); win.Activate(); } catch (Exception e) { Log.Write("welcome: " + e); win = null; App.Welcoming = 0; Ui.Post(App.Refresh); } });
     public static void Shut() => K.Run(() => win?.Finish());
     /// <summary>Only for the test script: a picture of this window alone.</summary>
     public static void Shot(string file) => K.Run(() => { if (win == null) { Log.Write("welcome isn't open"); return; } var b = new RenderTargetBitmap((int)win.ActualWidth, (int)win.ActualHeight, 96, 96, PixelFormats.Pbgra32); b.Render(win); var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(b)); using var f = File.Create(file); e.Save(f); });
@@ -30,17 +31,17 @@ public sealed class Welcome : Window
     readonly Grid root = new(), page = new(); readonly StackPanel dots = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; readonly Border card; UIElement back; TextBlock nextText; UIElement skip, next; int at; bool ending;
     const double Wide = 760; static readonly CubicEase Out = new() { EasingMode = EasingMode.EaseOut };
 
-    readonly bool ask; bool leaving; // ask: they get the counting question. leaving: they pressed Skip, so it is the last thing they see
-    Welcome()
+    readonly News.Item[] news; readonly bool ask; bool leaving; // ask: they get the counting question. leaving: they pressed Skip, so it is the last thing they see
+    Welcome(bool update)
     {
-        ask = Config.I.CountMe || Config.I.CountAsked; Title = "Welcome to Flipside"; /* not asked if they already switched counting off in 1.01 or 1.02 */ WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = true; Background = new SolidColorBrush(Color.FromRgb(10, 11, 14)); Foreground = Brushes.White; FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); FontSize = 13.5; UseLayoutRounding = true;
+        ask = !update || Config.I.CountMe && !Config.I.CountAsked; if (update) news = News.Since(Config.I.WelcomedFor == App.Version ? "" : Config.I.WelcomedFor); Title = update ? "What's new in Flipside" : "Welcome to Flipside"; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = true; Background = new SolidColorBrush(Color.FromRgb(10, 11, 14)); Foreground = Brushes.White; FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"); FontSize = 13.5; UseLayoutRounding = true;
         SourceInitialized += (_, _) => { var m = Gpu.Main.Mon; N.SetWindowPos(new WindowInteropHelper(this).Handle, 0, m.L, m.T, m.W, m.H, N.SWP_NOZORDER | N.SWP_NOACTIVATE); int sq = 1; N.DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 33, ref sq, 4); };
         root.Children.Add(Backdrop()); card = new Border { Width = Wide, CornerRadius = new CornerRadius(26), Background = new SolidColorBrush(Color.FromArgb(150, 20, 21, 26)), BorderThickness = new Thickness(1), BorderBrush = new LinearGradientBrush(Color.FromArgb(120, 255, 255, 255), Color.FromArgb(24, 255, 255, 255), 90), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 40, 0, 110), Visibility = Visibility.Collapsed };
         var inside = new Grid { Margin = new Thickness(34, 28, 34, 24) }; inside.RowDefinitions.Add(new RowDefinition()); inside.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); inside.Children.Add(page); page.Height = 440;
         var foot = new Grid { Margin = new Thickness(0, 18, 0, 0), Height = 38 }; Grid.SetRow(foot, 1); foot.Children.Add(dots); back = Button("Back", false, () => Go(-1), out _); ((FrameworkElement)back).HorizontalAlignment = HorizontalAlignment.Left; foot.Children.Add(back); skip = K.Flat(new TextBlock { Text = "Skip", Foreground = W(.6), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 12, 0) }, Skip); ((FrameworkElement)skip).HorizontalAlignment = HorizontalAlignment.Left; foot.Children.Add(skip);
         next = Button("Continue", true, () => Go(1), out nextText); ((FrameworkElement)next).HorizontalAlignment = HorizontalAlignment.Right; foot.Children.Add(next); inside.Children.Add(foot); card.Child = inside; root.Children.Add(card); Content = root;
         KeyDown += (_, e) => { if (e.Key == Key.Enter && card.Visibility == Visibility.Visible) { Go(1); e.Handled = true; } };
-        Closing += (_, e) => { if (!ending) { e.Cancel = true; Finish(); } }; Closed += (_, _) => { win = null; page.Children.Clear(); Ui.After(3000, () => Task.Run(() => GC.Collect(2, GCCollectionMode.Aggressive, true, true))); }; Loaded += (_, _) => Boot();
+        Closing += (_, e) => { if (!ending) { e.Cancel = true; Finish(); } }; Closed += (_, _) => { win = null; page.Children.Clear(); Stage.Forget(); Ui.After(3000, () => Task.Run(() => GC.Collect(2, GCCollectionMode.Aggressive, true, true))); }; Loaded += (_, _) => Boot();
     }
 
     // ---------- starting up ----------
@@ -65,7 +66,7 @@ public sealed class Welcome : Window
         // the two halves of Flipside's ring connect, then the name and a thin line fill in underneath
         var box = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; var logo = new Grid { Width = 120, Height = 120 };
         var meet = new Connect { Width = 120, Height = 120 }; logo.Children.Add(meet); box.Children.Add(logo); var name = new TextBlock { Text = "Flipside", FontSize = 30, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 26, 0, 0), Opacity = 0 }; box.Children.Add(name);
-        var ver = new TextBlock { Text = "Version " + App.Version, FontSize = 14, Foreground = W(.6), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0), Opacity = 0 }; box.Children.Add(ver); ver.BeginAnimation(OpacityProperty, To(0, 1, 500, 1550));
+        var ver = new TextBlock { Text = (news != null ? "Updated to version " : "Version ") + App.Version, FontSize = 14, Foreground = W(.6), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0), Opacity = 0 }; box.Children.Add(ver); ver.BeginAnimation(OpacityProperty, To(0, 1, 500, 1550));
         var fill = new Border { Width = 0, Height = 4, CornerRadius = new CornerRadius(2), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left }; var line = new Border { Width = 180, Height = 4, CornerRadius = new CornerRadius(2), Background = W(.18), Margin = new Thickness(0, 24, 0, 0), Child = fill, Opacity = 0, HorizontalAlignment = HorizontalAlignment.Center }; box.Children.Add(line); root.Children.Add(box);
         meet.BeginAnimation(Connect.TProperty, new DoubleAnimation(0, Connect.Long, TimeSpan.FromSeconds(Connect.Long)) { FillBehavior = FillBehavior.HoldEnd });
         name.BeginAnimation(OpacityProperty, To(0, 1, 500, 1350)); line.BeginAnimation(OpacityProperty, To(0, 1, 300, 1450)); fill.BeginAnimation(WidthProperty, To(0, 180, 1200, 1550, new CubicEase { EasingMode = EasingMode.EaseInOut }));
@@ -76,20 +77,27 @@ public sealed class Welcome : Window
 
     // ---------- moving between pages ----------
 
-    Func<UIElement>[] Pages => ask ? new Func<UIElement>[] { Layout_, Dock_, Look_, Basics, HowTo, Count_, Ready } : new Func<UIElement>[] { Layout_, Dock_, Look_, Basics, HowTo, Ready };
-    int CountAt => ask ? Pages.Length - 2 : -1;
+    /// <summary>The AI chat lives in the top bar, so its page only shows when there is one.</summary>
+    Func<UIElement>[] Pages => news != null ? news.Select(i => (Func<UIElement>)(() => New(i))).Concat(ask ? new Func<UIElement>[] { Count_ } : Array.Empty<Func<UIElement>>()).ToArray() : Config.I.MenuBar && Config.I.AiButton ? new Func<UIElement>[] { Layout_, Dock_, Extras, Look_, Basics, HowTo, AiChat, Count_, Ready } : new Func<UIElement>[] { Layout_, Dock_, Extras, Look_, Basics, HowTo, Count_, Ready };
+    int CountAt => !ask ? -1 : news != null ? Pages.Length - 1 : Pages.Length - 2;
     bool Unanswered => ask && !Config.I.CountAsked;
+    static UIElement New(News.Item i)
+    {
+        var s = new StackPanel(); s.Children.Add(i.Draw()); s.Children.Add(new TextBlock { Text = i.Head, FontSize = 26, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), Margin = new Thickness(2, 24, 0, 0) });
+        s.Children.Add(new TextBlock { Text = i.Text, Foreground = W(.7), FontSize = 14.5, LineHeight = 22, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 7, 0, 0) }); return s;
+    }
+    int playing; // goes up with every page, so the example chat stops when you move on
     static bool Many => Gpu.Displays.Count > 1;
     /// <summary>Skipping still gets the one question that is theirs to answer.</summary>
     void Skip() { if (ending) return; if (Unanswered && at != CountAt) { leaving = true; at = CountAt; Page(1); } else Finish(); }
     void Go(int d) { if (ending || d > 0 && at == CountAt && Unanswered) return; if (leaving && d > 0) { Finish(); return; } if (at + d >= Pages.Length) { Finish(); return; } if (at + d < 0) return; at += d; Page(d); }
     void Finish()
     {
-        if (ending) return; ending = true; Config.I.Welcomed = true; Config.I.WelcomedFor = "1.0.3"; /* written out in full, because "1.03" would count as newer than 1.1 */ App.Welcoming = 0; Config.Changed(); K.Vanish(this, 260);
+        if (ending) return; ending = true; playing++; Config.I.Welcomed = true; Config.I.WelcomedFor = App.Version; App.Welcoming = 0; Config.Changed(); K.Vanish(this, 260);
     }
     void Page(int way)
     {
-        K.ForceDark = true; UIElement p; at = Math.Clamp(at, 0, Pages.Length - 1); try { p = Pages[at](); } finally { K.ForceDark = false; }
+        K.ForceDark = true; UIElement p; playing++; at = Math.Clamp(at, 0, Pages.Length - 1); try { p = Pages[at](); } finally { K.ForceDark = false; }
         page.Children.Clear(); page.Children.Add(p); p.BeginAnimation(OpacityProperty, To(0, 1, 300)); Rise(p, 34 * way, true);
         Dots(); bool wait = at == CountAt && Unanswered; next.Visibility = wait ? Visibility.Collapsed : Visibility.Visible; back.Visibility = at > 0 && !leaving ? Visibility.Visible : Visibility.Collapsed; skip.Visibility = at == 0 && at != CountAt ? Visibility.Visible : Visibility.Collapsed; nextText.Text = at == Pages.Length - 1 ? "Start using Flipside" : "Continue"; System.Windows.Automation.AutomationProperties.SetName(next, nextText.Text);
     }
@@ -97,7 +105,7 @@ public sealed class Welcome : Window
     {
         dots.Children.Clear(); for (int i = 0; i < Pages.Length; i++) dots.Children.Add(new Border { Width = i == at ? 20 : 7, Height = 7, CornerRadius = new CornerRadius(3.5), Background = W(i == at ? 1 : i < at ? .5 : .22), Margin = new Thickness(3.5, 0, 3.5, 0) });
     }
-    void Again() { K.ForceDark = true; try { var p = at <= 2 ? Pages[at]() : null; if (p != null) { page.Children.Clear(); page.Children.Add(p); Dots(); } } finally { K.ForceDark = false; } }
+    void Again() { K.ForceDark = true; try { var p = at <= 3 ? Pages[at]() : null; if (p != null) { page.Children.Clear(); page.Children.Add(p); Dots(); } } finally { K.ForceDark = false; } }
     static UIElement Button(string s, bool main, Action a, out TextBlock t)
     {
         t = new TextBlock { Text = s, Foreground = main ? new SolidColorBrush(Color.FromRgb(14, 15, 18)) : Brushes.White, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center }; var b = new Border { Background = main ? Brushes.White : W(.14), CornerRadius = new CornerRadius(19), Padding = new Thickness(22, 0, 22, 1), Height = 38, Child = t };
@@ -142,10 +150,19 @@ public sealed class Welcome : Window
     UIElement Dock_()
     {
         var c = Config.I; if (!c.DockOn) { var o = Sheet("Your dock", "You've chosen the layout without a dock, so there's nothing to set here."); Rows(o, K.Row("Show the dock after all", null, K.Toggle(false, v => { c.DockOn = v; c.HideTaskbar = v; Config.Changed(); Again(); }))); return o; }
-        var s = Sheet("Your dock", "It's at the bottom of the screen now. Move these and watch it, then run your mouse over it.");
+        var s = Sheet("Your dock", (c.DockSide is "Left" or "Right" ? $"It's on the {c.DockSide.ToLower()} of the screen now." : "It's at the bottom of the screen now.") + " Move these and watch it, then run your mouse over it.");
         Rows(s, K.Row("Size", null, K.SliderRow(null, null, 34, 72, c.DockSize, v => { c.DockSize = (float)v; Live_(); })), K.Row("How much icons grow", "When your mouse is over them.", K.SliderRow(null, null, 0, .9, c.Magnify, v => { c.Magnify = (float)v; Live_(); })));
-        const string cov = "When a window covers it"; Rows(s, K.Row("Hide the dock", "Push your mouse to the bottom edge to bring it back.", K.Choice(new[] { "Never", cov, "Always" }, c.DockHide is "Never" or "Always" ? c.DockHide : cov, v => { c.DockHide = v == cov ? "Covered" : v; Config.Changed(); })),
+        const string cov = "When a window covers it"; Rows(s, K.Row("Hide the dock", $"Push your mouse to the {(c.DockSide is "Left" or "Right" ? c.DockSide.ToLower() : "bottom")} edge to bring it back.", K.Choice(new[] { "Never", cov, "Always" }, c.DockHide is "Never" or "Always" ? c.DockHide : cov, v => { c.DockHide = v == cov ? "Covered" : v; Config.Changed(); })),
             K.Row("Show open windows", "Small live pictures when you hover over an app.", K.Toggle(c.Previews, v => { c.Previews = v; Config.Changed(); })));
+        return s;
+    }
+
+    UIElement Extras()
+    {
+        var c = Config.I; var s = Sheet("The Island and widgets", "Widgets lie on your wallpaper, behind your windows, so you'll see them once you finish here.");
+        Rows(s, K.Row("The Island", "A pill at the top that comes out for music, volume and timers. Rest your mouse on it to open it. For a timer, open search and type \u201Ctimer 10\u201D.", K.Toggle(c.Island, v => { c.Island = v; Config.Changed(); if (v) Ui.After(300, () => App.Island.ShowVolume()); })));
+        Rows(s, Widget.Kinds.Select(k => K.Row(k.name + " widget", k.sub, K.Toggle(c.Widgets.Contains(k.id), v => { c.Widgets.Remove(k.id); if (v) c.Widgets.Add(k.id); Config.Changed(); }))).ToArray());
+        Rows(s, K.Row("Edit widgets", "They stay locked in place. Switch this on to drag them around once you finish here, then click the blue tick to lock them again.", K.Toggle(Widget.Editing, v => Ui.Post(() => Widget.Edit(v)))));
         return s;
     }
 
@@ -180,8 +197,61 @@ public sealed class Welcome : Window
         if (c.DockOn) Tip("\uE90E", "Dock", "Click an app to open it, click again to minimise it. Drag to rearrange, right-click for more.");
         if (c.MenuBar) { Tip("\uE700", "Top bar", "The menus on the left belong to the app you're using. Music, volume and the clock are on the right."); Tip("\uE9E9", "Control centre", "The two little switches near the clock. Sound, brightness, dark mode and screenshots.", "Show me", () => App.Control.Open("main", "cc", Gpu.Mon.R - 160)); }
         if (c.WindowButtons) Tip("\uE737", "Window buttons", "On the right of each window. Red closes it, yellow minimises it, green fills the screen.");
+        if (c.MenuBar && c.AiButton) Tip("\uE8BD", "Ask an AI", "Pick Claude, ChatGPT, Gemini or one that runs on your PC. Nothing is sent until you ask.", "Show me", () => App.Bar.OpenChat());
         if (!c.MenuBar) Tip("\uE713", "Settings and quitting", "Search for \"Flipside\" to find Settings, or \"Quit Flipside\" to get normal Windows back.");
         s.Children.Add(g); return s;
+    }
+
+    /// <summary>A short made-up chat that plays by itself, so people can see what it's like before they choose an AI.</summary>
+    UIElement AiChat()
+    {
+        var s = Sheet("Ask an AI from the top bar", "This is what it looks like once you've picked one."); var g = new Grid(); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(262) }); g.ColumnDefinitions.Add(new ColumnDefinition());
+        var left = new StackPanel { Margin = new Thickness(0, 0, 22, 0) };
+        void Way(string head, string text) { var w = new StackPanel(); w.Children.Add(new TextBlock { Text = head, FontWeight = FontWeights.SemiBold }); w.Children.Add(new TextBlock { Text = text, Foreground = W(.68), FontSize = 12.5, LineHeight = 17, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) }); left.Children.Add(new Border { Background = W(.07), CornerRadius = new CornerRadius(14), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 0, 0, 10), Child = w }); }
+        Way("Easiest", "The Claude app or ChatGPT's website. Your question opens there, ready to send."); Way("Free, right in the bar", "Gemini with a free key from Google, or Ollama, which runs on your own PC."); Way("With your own API key", "Claude or ChatGPT in the bar. You pay them for what you use.");
+        left.Children.Add(new TextBlock { Text = "Click Add AI in the top bar to pick one. It's fine to skip this.", Foreground = W(.6), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 2, 0, 0) }); g.Children.Add(left);
+
+        var chat = new Grid { Height = 344 }; chat.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); chat.RowDefinitions.Add(new RowDefinition()); chat.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var head = new Grid { Margin = new Thickness(16, 11, 12, 10) }; head.Children.Add(new TextBlock { Text = "Your AI", FontWeight = FontWeights.SemiBold, FontSize = 14, VerticalAlignment = VerticalAlignment.Center }); head.Children.Add(new Border { Background = W(.14), CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 2, 9, 3), HorizontalAlignment = HorizontalAlignment.Right, Child = new TextBlock { Text = "Example, not a real answer", FontSize = 11, Foreground = W(.8) } }); chat.Children.Add(head);
+        var talk = new StackPanel { Margin = new Thickness(16, 2, 16, 6) }; var roll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = talk, Focusable = false, IsHitTestVisible = false }; Grid.SetRow(roll, 1); chat.Children.Add(roll);
+        var ask = new TextBlock { FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(14, 0, 44, 1) }; var send = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 7, 0), Child = new TextBlock { Text = "\uE74A", FontFamily = K.Sym, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        var box = new Grid(); box.Children.Add(ask); box.Children.Add(send); var foot = new Border { Height = 38, Margin = new Thickness(10, 4, 10, 10), CornerRadius = new CornerRadius(14), Background = W(.12), Child = box }; Grid.SetRow(foot, 2); chat.Children.Add(foot);
+        var frame = new Border { Background = new SolidColorBrush(Color.FromArgb(120, 10, 11, 15)), BorderBrush = new LinearGradientBrush(Color.FromArgb(130, 255, 255, 255), Color.FromArgb(40, 255, 255, 255), 90), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(18), Child = chat, VerticalAlignment = VerticalAlignment.Top }; Grid.SetColumn(frame, 1); g.Children.Add(frame); s.Children.Add(g);
+        Play(playing, talk, roll, ask, send); return s;
+    }
+    async void Play(int me, StackPanel talk, ScrollViewer roll, TextBlock ask, Border send)
+    {
+        async Task<bool> Wait(int ms) { await Task.Delay(ms); return me == playing && !ending; }
+        void Idle() { ask.Text = "Ask your AI"; ask.Foreground = W(.5); send.Background = W(.16); }
+        async Task<bool> Ask(string q)
+        {
+            for (int i = 1; i <= q.Length; i++) { ask.Text = q[..i]; ask.Foreground = Brushes.White; send.Background = K.Blue; if (!await Wait(42)) return false; }
+            if (!await Wait(420)) return false; Idle(); var b = new Border { Background = K.Blue, CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 7, 12, 8), HorizontalAlignment = HorizontalAlignment.Right, MaxWidth = 300, Margin = new Thickness(0, talk.Children.Count > 0 ? 14 : 0, 0, 12), Child = new TextBlock { Text = q, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap } };
+            talk.Children.Add(b); Rise(b, 12); roll.ScrollToEnd(); return true;
+        }
+        async Task<bool> Say(string t, bool code = false)
+        {
+            var x = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = code ? 12 : 13.5, LineHeight = code ? 17 : 20, Foreground = W(.95) }; if (code) x.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+            talk.Children.Add(code ? new Border { Background = new SolidColorBrush(Color.FromArgb(110, 0, 0, 0)), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 9, 12, 10), Margin = new Thickness(0, 8, 0, 8), Child = x } : x);
+            for (int i = 0; i < t.Length; i += 3)
+            {
+                x.Inlines.Clear(); bool bold = false; foreach (var part in t[..Math.Min(t.Length, i + 3)].Split('*')) { if (part.Length > 0) x.Inlines.Add(new System.Windows.Documents.Run(part) { FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal }); bold = !bold; }
+                roll.ScrollToEnd(); if (!await Wait(24)) return false;
+            }
+            return true;
+        }
+        async Task<bool> Think() { var d = new TextBlock { Foreground = W(.7), FontSize = 16 }; talk.Children.Add(d); roll.ScrollToEnd(); for (int i = 0; i < 6; i++) { d.Text = new string('\u2022', i % 3 + 1); if (!await Wait(150)) return false; } talk.Children.Remove(d); return true; }
+        try
+        {
+            while (true)
+            {
+                Idle(); talk.Children.Clear(); talk.BeginAnimation(OpacityProperty, null); if (!await Wait(700)) return;
+                if (!await Ask("Got an idea for dinner tonight?") || !await Think() || !await Say("How about *garlic butter pasta*? It takes about 15 minutes, and you probably have most of it already.") || !await Wait(1500)) return;
+                if (!await Ask("Write a script that says hello") || !await Think() || !await Say("Here's one in Python:") || !await Say("name = input(\"Who are you? \")\nprint(f\"Hello, {name}!\")", true) || !await Say("Save it as *hello.py*, then run it.") || !await Wait(5000)) return;
+                talk.BeginAnimation(OpacityProperty, To(1, 0, 350)); if (!await Wait(400)) return;
+            }
+        }
+        catch (Exception e) { Log.Write("welcome example: " + e.Message); }
     }
 
     /// <summary>Yes or no, with nothing chosen for them. Flipside sends nothing until they press one.</summary>
@@ -190,7 +260,7 @@ public sealed class Welcome : Window
         var c = Config.I; var s = Sheet("Allow user tracking?", "It shows the person who makes Flipside how many people are using it.");
         Rows(s, K.Row("What it sends", "That Flipside is on, once every ten minutes, with its version and a random code that changes each time it starts.", new Border()), K.Row("What it never sends", "Your name, your files or anything you do on your PC. Your internet address isn't saved.", new Border()));
         var two = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(-6, 6, -6, 0) };
-        void One(string text, bool yes) { bool on = c.CountAsked && c.CountMe == yes; var b = Button(text, on, () => { c.CountMe = yes; c.CountAsked = true; Config.Save(); Go(1); }, out var t); t.HorizontalAlignment = HorizontalAlignment.Center; var f = (FrameworkElement)b; f.Margin = new Thickness(6, 0, 6, 0); f.HorizontalAlignment = HorizontalAlignment.Stretch; two.Children.Add(b); }
+        void One(string text, bool yes) { bool on = c.CountAsked && c.CountMe == yes; var b = Button(text, on, () => { c.CountMe = yes; c.CountAsked = true; Config.Save(); Online.Answered(); Go(1); }, out var t); t.HorizontalAlignment = HorizontalAlignment.Center; var f = (FrameworkElement)b; f.Margin = new Thickness(6, 0, 6, 0); f.HorizontalAlignment = HorizontalAlignment.Stretch; two.Children.Add(b); }
         One("Yes, allow", true); One("No thanks", false); s.Children.Add(two);
         s.Children.Add(new TextBlock { Text = "You can change this any time in Settings, under About.", Foreground = W(.6), FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) }); return s;
     }
@@ -198,10 +268,7 @@ public sealed class Welcome : Window
     UIElement Ready()
     {
         var c = Config.I; var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; var l = new Connect { Width = 120, Height = 120, Margin = new Thickness(0, 0, 0, 20) }; l.BeginAnimation(Connect.TProperty, new DoubleAnimation(0, Connect.Long, TimeSpan.FromSeconds(Connect.Long)) { FillBehavior = FillBehavior.HoldEnd }); s.Children.Add(l);
-        s.Children.Add(new TextBlock { Text = "You're all set", FontSize = 30, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }); s.Children.Add(new TextBlock { Text = (c.MenuBar ? "Click the Flipside icon in the top left corner for Settings, or to quit and get normal Windows back." : "Search for \"Flipside\" to open Settings, or \"Quit Flipside\" to get normal Windows back.") + "\nYou can see this again from Settings, under About.", Foreground = W(.68), FontSize = 14, LineHeight = 22, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 620, Margin = new Thickness(0, 10, 0, 0) });
-        var soon = new StackPanel(); soon.Children.Add(new TextBlock { Text = "Look out for Flipside 1.1", FontWeight = FontWeights.SemiBold, FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center });
-        soon.Children.Add(new TextBlock { Text = (DateTime.Today < new DateTime(2026, 12, 27) ? "It's out on December 27, with " : "It has ") + "a music pill called the Island, desktop widgets, hot corners and an AI chat. Flipside will ask if you want it.", Foreground = W(.68), FontSize = 13, LineHeight = 19, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
-        s.Children.Add(new Border { Background = W(.07), CornerRadius = new CornerRadius(14), Padding = new Thickness(20, 13, 20, 14), MaxWidth = 520, Margin = new Thickness(0, 24, 0, 0), Child = soon }); return s;
+        s.Children.Add(new TextBlock { Text = "You're all set", FontSize = 30, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }); s.Children.Add(new TextBlock { Text = (c.MenuBar ? "Click the Flipside icon in the top left corner for Settings, or to quit and get normal Windows back." : "Search for \"Flipside\" to open Settings, or \"Quit Flipside\" to get normal Windows back.") + "\nYou can see this again from Settings, under About.", Foreground = W(.68), FontSize = 14, LineHeight = 22, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 620, Margin = new Thickness(0, 10, 0, 0) }); return s;
     }
 }
 

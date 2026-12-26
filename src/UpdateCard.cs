@@ -7,7 +7,8 @@ public class UpdateCard : Surface
 {
     const float WW = 440, HH = 220, CX = 24, CY = 20, CW = 392, CH = 172;
     readonly Spring here = new(0, 260, 24), done = new(0, 90, 19), dot = new(0, 260, 15); enum Say { None, Ask, Get, Sorry, Hello } Say say, last; bool asked; long bye;
-    public UpdateCard() : base("Flipside Update", Gpu.Main.Mon.L + (int)((Gpu.Main.Mon.W - WW * Gpu.Main.Scale) / 2), Gpu.Main.Mon.T + (int)((Gpu.Main.Mon.H - HH * Gpu.Main.Scale) * .42f), (int)(WW * Gpu.Main.Scale), (int)(HH * Gpu.Main.Scale)) { Ui.Every(300, Watch); Ui.Every(40, () => { if (Visible && say == Say.Get) Dirty = true; }); }
+    public UpdateCard() : base("Flipside Update", Gpu.Main.Mon.L + (int)((Gpu.Main.Mon.W - WW * Gpu.Main.Scale) / 2), Gpu.Main.Mon.T + (int)((Gpu.Main.Mon.H - HH * Gpu.Main.Scale) * .42f), (int)(WW * Gpu.Main.Scale), (int)(HH * Gpu.Main.Scale)) { Ui.Every(300, Watch); }
+    bool ticking; void Tick() { if (ticking || !Visible || say != Say.Get) return; ticking = true; Ui.After(40, () => { ticking = false; Dirty = true; Tick(); }); } // the ring only moves while something is downloading
     protected override bool ClosesSoftly => true; protected override bool Closed => here.V < .03f; protected override void BeginClose() => here.To = 0;
 
     /// <summary>A new version was found without anyone asking, so this may ask as soon as it's a good moment.</summary>
@@ -27,7 +28,7 @@ public class UpdateCard : Surface
         else if (asked && say == Say.None && Update.Now == Update.Step.Ready && calm) { asked = false; say = Say.Ask; }
         if (say == Say.Hello && Clock.Now > bye && !Inside) Leave();
         if (say != was) Dirty = true;
-        bool want = say != Say.None && (!Apps.Fullscreen || say == Say.Get && Visible); if (want && !Visible) { here.To = 1; Show(); } else if (!want && Visible) Hide();
+        bool want = say != Say.None && (!Apps.Fullscreen || say == Say.Get && Visible); if (want && !Visible) { here.To = 1; Show(); } else if (!want && Visible) Hide(); Tick();
     }
 
     static readonly Color4 Cream = new(.965f, .93f, .87f, 1), Coral1 = new(.96f, .55f, .41f, 1), Coral2 = new(.79f, .25f, .42f, 1);

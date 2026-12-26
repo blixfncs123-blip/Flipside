@@ -44,8 +44,14 @@ public static class Gpu
     static ID3D11VertexShader vs; internal static ID3D11VertexShader vsFull; internal static ID3D11PixelShader psHalf; static ID3D11PixelShader psGlass, psCard; static ID3D11Buffer cb;
     internal static ID3D11SamplerState samp; static ID3D11BlendState blend;
 
+    /// <summary>The programs needed straight away are built on other threads while the graphics card is being set up, which takes about as long.</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<byte[]>> early = new();
+    static void Early(string entry, string profile, string extra = "") => early[entry] = Task.Run(() => Build(entry, profile, extra));
+    public static byte[] Shader(string entry, string profile, string extra = "") => early.TryRemove(entry, out var t) ? t.GetAwaiter().GetResult() : Build(entry, profile, extra);
+
     public static void Init()
     {
+        Early("glass", "ps_5_0"); Early("card", "ps_5_0"); Early("vs", "vs_5_0"); Early("full", "vs_5_0"); Early("half_", "ps_5_0"); if (!Film.On) Early("win", "ps_5_0", WinAnim.Code);
         using (var f = DXGI.CreateDXGIFactory1<IDXGIFactory1>())
         {
             IDXGIAdapter1 pick = null; var all = new List<(IDXGIAdapter1 ad, Display d)>();
@@ -56,9 +62,10 @@ public static class Gpu
                     var d = new Display { Name = q.DeviceName, Mon = new RECT(c.Left, c.Top, c.Right, c.Bottom), Main = pick == null && c.Left == 0 && c.Top == 0, Output = op }; if (d.Main) { pick = ad; Main = d; } all.Add((ad, d));
                 }
             if (Main == null && all.Count > 0) { pick = all[0].ad; Main = all[0].d; Main.Main = true; }
-            foreach (var (ad, d) in all.OrderByDescending(x => x.d.Main).ThenBy(x => x.d.Mon.L)) { d.Blind = ad != pick; d.Scale = Display.ScaleOf(d.Mon); Displays.Add(d); }
+            foreach (var (ad, d) in all.OrderByDescending(x => x.d.Main).ThenBy(x => x.d.Mon.L)) { d.Blind = ad != pick; d.Scale = Display.ScaleOf(d.Mon); if (d.Main || !Film.On) Displays.Add(d); }
             D3D11.D3D11CreateDevice(pick, DriverType.Unknown, DeviceCreationFlags.BgraSupport, new[] { FeatureLevel.Level_11_0 }, out Dev, out Ctx).CheckError();
         }
+        if (Film.On) Main.Mon = new RECT(0, 0, Film.SW, Film.SH);
         using (var mt = Ctx.QueryInterface<ID3D11Multithread>()) mt.SetMultithreadProtected(true);
         Dxgi = Dev.QueryInterface<IDXGIDevice>();
         using (var ad = Dxgi.GetAdapter()) Factory = ad.GetParent<IDXGIFactory2>();
@@ -79,7 +86,7 @@ public static class Gpu
         psHalf = Dev.CreatePixelShader(Shader("half_", "ps_5_0")); Main.Create();
     }
 
-    public static byte[] Shader(string entry, string profile, string extra = "")
+    static byte[] Build(string entry, string profile, string extra)
     {
         var r = Compiler.Compile(Hlsl + extra, entry, "glass.hlsl", profile, out Blob code, out Blob err);
         if (r.Failure) throw new Exception("shader " + entry + ": " + err?.AsString());

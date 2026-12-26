@@ -59,7 +59,7 @@ public sealed class Display
         var l = new List<RECT>();
         foreach (var s in Surface.All.ToArray()) if (s.D == this && s.OnScreen && s.UsesBackdrop)
         {
-            var b = s is Dock d ? new RECT(d.Bounds.L - dockEdge, d.Bounds.T - dockEdge, d.Bounds.R + dockEdge, Mon.B) : new RECT(s.X - edge, s.Y - edge, s.X + s.W + edge, s.Y + s.H + edge);
+            var b = s is Dock d ? new RECT(d.Bounds.L - (d.Side == 2 ? dockEdge * 5 / 2 : dockEdge), d.Bounds.T - dockEdge, d.Bounds.R + (d.Side == 1 ? dockEdge * 5 / 2 : dockEdge), d.Bounds.B + dockEdge) : new RECT(s.X - edge, s.Y - edge, s.X + s.W + edge, s.Y + s.H + edge);
             b = new RECT(Math.Clamp(b.L - Mon.L, 0, Mon.W), Math.Clamp(b.T - Mon.T, 0, Mon.H), Math.Clamp(b.R - Mon.L, 0, Mon.W), Math.Clamp(b.B - Mon.T, 0, Mon.H)); if (b.W > 0 && b.H > 0) l.Add(b);
         }
         return l;
@@ -116,13 +116,13 @@ public sealed class Display
     }
     void Loop()
     {
-        IDXGIOutputDuplication dup = null; long busyAt = 0; var rects = new RawRect[256]; var moves = new OutduplMoveRect[64]; bool first = true;
+        IDXGIOutputDuplication dup = null; long busyAt = 0, keptAt = 0, missed = 0; var rects = new RawRect[256]; var moves = new OutduplMoveRect[64]; bool first = true;
         while (true)
         {
             try
             {
                 if (Main && !WinAnim.Want) Forget();
-                if (Paused && !OneShot) { Thread.Sleep(30); continue; }
+                if (Paused && !OneShot) { Thread.Sleep(60); continue; }
                 if (dup == null)
                 {
                     lock (Gpu.Lock) { using var o5 = Output.QueryInterface<IDXGIOutput5>(); dup = o5.DuplicateOutput1(Gpu.Dev, new[] { Format.B8G8R8A8_UNorm }); }
@@ -131,24 +131,25 @@ public sealed class Display
                 // Never wait for a new picture inside Windows' own call: it holds on to the graphics card's lock while it waits, and with
                 // the drawing thread holding ours the two can wait for each other for ever. So look, and if there's nothing, sleep a little.
                 SharpGen.Runtime.Result r; OutduplFrameInfo info; IDXGIResource res; lock (Gpu.Lock) r = dup.AcquireNextFrame(0, out info, out res);
-                if (r == Vortice.DXGI.ResultCode.WaitTimeout) { Thread.Sleep(Environment.TickCount64 - busyAt < 400 ? 5 : 12); continue; }
+                if (r == Vortice.DXGI.ResultCode.WaitTimeout) { long quiet = Environment.TickCount64 - busyAt; Thread.Sleep(quiet < 400 ? 5 : quiet < 1500 ? 12 : 24); /* the longer the screen has been still, the less often it looks */ continue; }
                 r.CheckError();
-                long t0 = busyAt = Environment.TickCount64; bool wall = Main && wallSoon, news = info.LastPresentTime != 0;
+                bool tiny = false; long t0 = busyAt = Environment.TickCount64; bool wall = Main && wallSoon, news = info.LastPresentTime != 0;
                 bool useful = first || OneShot;
                 if (!useful && news) lock (Gpu.Lock)
                 {
                     useful = info.TotalMetadataBufferSize == 0;
                     if (dup.GetFrameDirtyRects((uint)(rects.Length * 16), rects, out uint need).Success)
-                        for (int i = 0; i < need / 16 && !useful; i++) useful = Cares(new RECT(rects[i].Left, rects[i].Top, rects[i].Right, rects[i].Bottom));
+                        for (int i = 0; i < need / 16 && !useful; i++) { var q = rects[i]; missed += (long)(q.Right - q.Left) * (q.Bottom - q.Top); useful = Cares(new RECT(q.Left, q.Top, q.Right, q.Bottom)); }
                     else useful = true;
                     if (!useful && dup.GetFrameMoveRects((uint)(moves.Length * 24), moves, out uint mneed).Success && mneed > 0) useful = true;
+                    tiny = !useful && missed < (long)Mon.W * Mon.H / 100 && t0 - keptAt < 300; // a blinking cursor or a small spinner: not worth copying the whole screen for, a few times a second is plenty
                 }
                 if (useful || news)
                 {
                     lock (Gpu.Lock)
                     {
                         using var tex = res.QueryInterface<ID3D11Texture2D>();
-                        bool keeps = History; if (keeps && news) Remember(tex, t0);
+                        bool keeps = History; if (keeps && news && !tiny) { Remember(tex, t0); keptAt = t0; missed = 0; }
                         if (useful)
                         {
                             bool all = t0 - lastWhole > 400 || first || OneShot || wall; Refresh(tex, all);
@@ -165,7 +166,7 @@ public sealed class Display
                 }
                 else Gpu.Skipped++;
                 lock (Gpu.Lock) { res.Dispose(); dup.ReleaseFrame(); }
-                if (!useful) Thread.Sleep(33); // the next frame still brings everything that changed meanwhile, so nothing is missed
+                if (!useful) Thread.Sleep(50); // the next frame still brings everything that changed meanwhile, so nothing is missed
                 if (useful) { int left = 1000 / Math.Max(5, Gpu.Fps) - (int)(Environment.TickCount64 - t0); if (left > 0) Thread.Sleep(left); }
             }
             catch (Exception e)

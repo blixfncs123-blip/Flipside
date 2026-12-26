@@ -15,6 +15,7 @@ public static class Awake
     public static void Set(bool on)
     {
         if (Environment.CurrentManagedThreadId != App.UiThread) { Ui.Post(() => Set(on)); return; }
+        if (Film.On) { On = on; return; }
         if (SetThreadExecutionState(on ? 0x80000003u : 0x80000000u) == 0) { Log.Write("keep awake: Windows said no"); on = false; }
         On = on; long since = on ? Boot : 0; if (Config.I.AwakeSince != since) { Config.I.AwakeSince = since; Config.Save(); }
         App.RedrawAll();

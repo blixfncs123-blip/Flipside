@@ -41,7 +41,7 @@ public static class Live
     /// <summary>Shows what the settings say. Safe to call from any thread, any number of times.</summary>
     public static void Apply()
     {
-        Problem = null; version++; kick.Set();
+        if (Film.On) return; Problem = null; version++; kick.Set();
         if (string.IsNullOrEmpty(Config.I.Wallpaper)) { if (quietedWE) { quietedWE = false; Steam("play"); } return; }
         if (!quietedWE && SteamRunning) { quietedWE = true; Steam("stop"); }   // two moving wallpapers at once would only waste power
         if (thread == null) { stop = false; thread = new Thread(Loop) { IsBackground = true, Name = "wallpaper", Priority = ThreadPriority.BelowNormal }; thread.SetApartmentState(ApartmentState.MTA); thread.Start(); }

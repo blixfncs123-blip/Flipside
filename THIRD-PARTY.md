@@ -1,10 +1,12 @@
 # Open-source parts
 
-Flipside.exe contains these, all under the MIT licence:
+Flipside.exe contains these. All are under the MIT licence, except the Anthropic SDK.
 
 - **Vortice.Windows**: Copyright (c) Amer Koleci and Contributors. https://github.com/amerkoleci/Vortice.Windows
 - **SharpGen.Runtime**: Copyright (c) 2010-2017 Alexandre Mutel, 2017-2021 Jeremy Koritzinsky and Contributors. https://github.com/SharpGenTools/SharpGenTools
 - **.NET Runtime and WPF**: Copyright (c) .NET Foundation and Contributors. https://github.com/dotnet/runtime, https://github.com/dotnet/wpf
+- **Microsoft.Extensions.AI.Abstractions**: Copyright (c) Microsoft Corporation. https://github.com/dotnet/extensions
+- **Anthropic C# SDK** (used by the optional AI chat): Copyright 2023 Anthropic, PBC. Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0. https://github.com/anthropics/anthropic-sdk-csharp
 
 The MIT licence:
 

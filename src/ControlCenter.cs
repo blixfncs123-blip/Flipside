@@ -33,8 +33,8 @@ public class ControlCenter : Surface
     static IEnumerable<string> Row2() => new[] { "shot", "rec", "awake" }.Where(On);
     void Resize()
     {
-        int w = (int)((Full + M * 2) * S), h = (int)(Height() * S); int right = Page == "main" ? D.Mon.R - (int)(10 * S) : Math.Clamp(anchor + (int)(60 * S), D.Mon.L + w - (int)(M * 2 * S), D.Mon.R - (int)(10 * S));
-        Place(right - w + (int)(M * S), D.Mon.T + (int)((MenuBar.BarH + 8 - M) * S), w, h);
+        int w = (int)((Full + M * 2) * S), h = (int)(Height() * S); int edge = D.Mon.R - (int)(10 * S) - Dock.Taken(D, 2), right = Page == "main" ? edge : Math.Clamp(anchor + (int)(60 * S), D.Mon.L + w - (int)(M * 2 * S), edge);
+        Place(right - w + (int)(M * S), D.Mon.T + (int)((MenuBar.BarH + 8 - M + Film.Top) * S), w, h);
         Region(new RECT((int)((M - 6) * S), (int)((M - 4) * S), w - (int)((M - 6) * S), h - (int)((M - 8) * S)));
     }
 

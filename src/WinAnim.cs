@@ -74,7 +74,7 @@ public sealed class WinAnim : Surface
     }
 
     // ---------- the two moves ----------
-    Pic pic, before; RECT r; IntPtr target; AppItem item; bool genie, coming, waiting, zoomed, playing, keepPic; float dur; long t0, asked; float tx, ty, tw;
+    Pic pic, before; RECT r; IntPtr target; AppItem item; bool genie, coming, waiting, zoomed, playing, keepPic; float dur; long t0, asked; float tx, ty, tw, along, deep; int side; // along and deep: the icon's place seen from the edge the dock is on
 
     static void Leave(IntPtr h, uint time, bool genie)
     {
@@ -110,8 +110,9 @@ public sealed class WinAnim : Surface
     }
     void Aim()
     {
-        item ??= Apps.Items.Find(i => i.Wins.Contains(target)) ?? Apps.Items.Find(i => i.BounceT >= 0); float s = Gpu.Scale; int c = item == null ? 0 : App.Dock.CenterOf(item);
-        tx = (c == 0 ? Gpu.Mon.L + Gpu.Mon.W / 2f : c) - Gpu.Mon.L; ty = Gpu.Mon.H - (10 + Config.I.DockSize * .75f) * s; tw = Config.I.DockSize * s * .8f;
+        item ??= Apps.Items.Find(i => i.Wins.Contains(target)) ?? Apps.Items.Find(i => i.BounceT >= 0); float s = Gpu.Scale; side = Config.I.DockOn ? App.Dock.Side : 0; int c = item == null || !Config.I.DockOn ? 0 : App.Dock.CenterOf(item);
+        float b = App.Dock.Size; along = c == 0 ? (side == 0 ? Gpu.Mon.W : Gpu.Mon.H) / 2f : c - (side == 0 ? Gpu.Mon.L : Gpu.Mon.T); deep = (side == 0 ? Gpu.Mon.H : Gpu.Mon.W) - (10 + b * .75f) * s; tw = b * s * .8f;
+        (tx, ty) = side switch { 1 => (Gpu.Mon.W - deep, along), 2 => (deep, along), _ => (along, deep) };
     }
     void End()
     {
@@ -150,12 +151,13 @@ public sealed class WinAnim : Surface
     }
     void Quad(ID3D11RenderTargetView rtv, Pic p, Vector4 box, float radius, float alpha, float mode, float bend, float slide)
     {
-        var c = new GlassCB { Rect = new Vector4(0, 0, W, H), Surf = new Vector4(W, H, 0, 0), Desk = new Vector4(W, H, 0, 2), Tint = box, P0 = new Vector4(tx, Math.Max(ty, box.Y + 80), tw, 0), P1 = new Vector4(bend, slide, alpha, mode), P2 = new Vector4(radius, 0, 0, 0) }; Gpu.Shape(rtv, W, H, c, p.V, ps);
+        float near = side switch { 1 => W - box.X - box.Z, 2 => box.X, _ => box.Y }; var c = new GlassCB { Rect = new Vector4(0, 0, W, H), Surf = new Vector4(W, H, 0, 0), Desk = new Vector4(W, H, 0, 2), Tint = box, P0 = new Vector4(along, Math.Max(deep, near + 80), tw, 0), P1 = new Vector4(bend, slide, alpha, mode), P2 = new Vector4(radius, side, 0, 0) }; Gpu.Shape(rtv, W, H, c, p.V, ps);
     }
 
     public const string Code = @"
 float4 win(V i):SV_Target{
-  float2 P=i.pos.xy; float4 r=tint; float2 uv; float a=p1.z;
+  float2 P=i.pos.xy; float4 r=tint; float2 uv; float a=p1.z; bool turned=p1.w>.5&&p2.y>.5, left=p2.y<1.5;
+  if(turned){ if(left){ P.x=surf.x-P.x; r.x=surf.x-r.x-r.z; } P=P.yx; r=r.yxwz; } // a dock on the side: the same pour, turned round
   if(p1.w<.5){
     uv=(P-r.xy)/r.zw; float2 h=r.zw*.5; float2 q=abs(P-r.xy-h)-h+p2.x; float d=min(max(q.x,q.y),0)+length(max(q,0))-p2.x; a*=saturate(.5-d);
   } else {
@@ -165,6 +167,7 @@ float4 win(V i):SV_Target{
     a*=saturate(min(P.x-L,R-P.x)+.5)*saturate(e-P.y+.5)*step(0,uv.y)*step(uv.y,1);
     float2 px=uv*r.zw, h=r.zw*.5, q=abs(px-h)-h+p2.x; a*=lerp(saturate(.5-(min(max(q.x,q.y),0)+length(max(q,0))-p2.x)),1,saturate(p1.x*3));
   }
+  if(turned){ if(left) uv.y=1-uv.y; uv=uv.yx; }
   float2 dx=ddx(uv), dy=ddy(uv); if(a<=0) return 0;
   return float4(T.SampleGrad(S,saturate(uv),dx,dy).rgb*a,a);
 }";

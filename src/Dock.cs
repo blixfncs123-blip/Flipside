@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using System.Runtime.InteropServices;
 using Vortice.Direct2D1;
 using Vortice.Direct3D11;
@@ -16,11 +16,36 @@ public class Dock : Surface
     readonly Spring hover = new(0, 340, 32), slide = new(0, 210, 27), tip = new(0, 420, 36), follow = new(0, 2600, 102), tipAt = new(0, 620, 50), tipW = new(0, 620, 50);
     AppItem hot, dragItem; float dragX, dragY; bool want = true; long hotSince, leaveAt; string tipText = ""; float tipX;
     public RECT Bounds;    // where the dock sits, in screen pixels
-    static float B => Config.I.DockSize; static float Gap => B * .21f; static float PadX => B * .27f; static float Top => B * .24f; static float Bot => B * .36f;
-    static float DockH => B + Top + Bot;
+    float B = Config.I.DockSize; float Gap => B * .21f; float PadX => B * .27f; float Top => B * .24f; float Bot => B * .36f;
+    float DockH => B + Top + Bot;
+    /// <summary>How big the icons are here. Smaller than the setting when a dock on the side would be too tall for the screen.</summary>
+    public float Size => B;
 
-    public Dock(Display d) : base("Flipside Dock", d.Mon.L, d.Mon.B - (int)((Room + 130) * d.Scale), d.Mon.W, (int)((Room + 130) * d.Scale), false, d)
+    // ---------- which edge ----------
+    // Everything below is worked out as if the dock were at the bottom: x runs along the edge and y runs down to it. These turn that round for the sides.
+
+    /// <summary>0 bottom, 1 left, 2 right.</summary>
+    public int Side { get; private set; }
+    static int Wanted => Film.On ? 0 : Config.I.DockSide switch { "Left" => 1, "Right" => 2, _ => 0 };
+    static RECT Spot(Display d, int side) { int deep = (int)((side == 0 ? Room + 130 : 430) * d.Scale); return side switch { 1 => new RECT(d.Mon.L, d.Mon.T, d.Mon.L + deep, d.Mon.B), 2 => new RECT(d.Mon.R - deep, d.Mon.T, d.Mon.R, d.Mon.B), _ => new RECT(d.Mon.L, d.Mon.B - deep, d.Mon.R, d.Mon.B) }; }
+    float Long => (Side == 0 ? W : H) / S; float Deep => (Side == 0 ? H : W) / S;
+    (float x, float y, float w, float h) Turn(float x, float y, float w, float h) => Side switch { 1 => (Deep - y - h, x, h, w), 2 => (y, x, h, w), _ => (x, y, w, h) };
+    /// <summary>The other way round: where a point in the window would be if the dock were at the bottom.</summary>
+    (float x, float y) Flat(float x, float y) => Side switch { 1 => (y, Deep - x), 2 => (y, x), _ => (x, y) };
+    RECT Px(float l, float t, float r, float b) { var q = Turn(l, t, r - l, b - t); int I(float v) => (int)(v * S + .02f); return new RECT(I(q.x), I(q.y), I(q.x + q.w), I(q.y + q.h)); }
+    void Box(float x, float y, float w, float h, float r, Color4 c) { var q = Turn(x, y, w, h); Fill(q.x, q.y, q.w, q.h, r, c); }
+
+    /// <summary>Moves to the edge picked in Settings, sliding in from it.</summary>
+    public void Settle()
     {
+        if (Film.On || Side == Wanted) return; App.Preview.HideNow(); App.Popup.HideNow(); Side = Wanted; var r = Spot(D, Side); placed.Clear(); hot = dragItem = null; on = false; hover.Snap(0); tip.Snap(0); slide.Snap(1); Bounds = r; Place(r.L, r.T, r.W, r.H); if (want) slide.To = 0;
+    }
+    /// <summary>How much of this side of the screen a dock is using right now, in pixels.</summary>
+    public static int Taken(Display d, int side) => App.Docks.Find(k => k.D == d && k.Side == side && k.Visible && k.want) is { } o ? o.Bounds.W : 0;
+
+    public Dock(Display d) : base("Flipside Dock", Spot(d, Wanted).L, Spot(d, Wanted).T, Spot(d, Wanted).W, Spot(d, Wanted).H, false, d)
+    {
+        Side = Wanted;
         Apps.Changed += () => Dirty = true;
         Ui.Every(160, Watch);
     }
@@ -36,7 +61,8 @@ public class Dock : Surface
         if (hot != null && on && Inside && Config.I.Previews && hot.Wins.Count > 0 && !dragging && Clock.Now - hotSince > 420 && (App.Preview.Item != hot || App.Preview.From != this) && !App.Popup.Visible) App.Preview.Open(hot, CenterOf(hot), this);
     }
     readonly Dictionary<AppItem, (float x, float s)> placed = new();
-    public int CenterOf(AppItem i) => placed.TryGetValue(i, out var p) ? X + (int)((p.x + p.s / 2) * S) : X + W / 2;
+    /// <summary>The middle of an app's icon along the edge: across the screen for a dock at the bottom, down it for one on the side.</summary>
+    public int CenterOf(AppItem i) => placed.TryGetValue(i, out var p) ? (Side == 0 ? X : Y) + (int)((p.x + p.s / 2) * S) : Side == 0 ? X + W / 2 : Y + H / 2;
 
     /// <summary>Slid out of view, there is no glass to keep up to date.</summary>
     public override bool UsesBackdrop => slide.V < .98f || slide.Moving;
@@ -44,16 +70,20 @@ public class Dock : Surface
 
     protected override void Draw(float dt)
     {
-        float w = W / S, h = H / S; float idt = stepped == App.Frame ? 0 : dt; stepped = App.Frame; // the icons are shared, so only one dock moves them along each frame
+        float w = Long, h = Deep; var (mu, mv) = Mx < 0 && My < 0 ? (-1f, -1f) : Flat(Mx, My); B = Config.I.DockSize; float idt = stepped == App.Frame ? 0 : dt; stepped = App.Frame; // the icons are shared, so only one dock moves them along each frame
         Ease(slide, dt); Ease(hover, dt); Ease(tip, dt);
         float baseY = h - 10 - DockH + slide.V * (DockH + 24);   // top of the dock
         var list = Apps.Items.ToList(); list.RemoveAll(i => i.Gone && i.Appear.V < .01f && !i.Appear.Moving); Apps.Items.RemoveAll(i => i.Gone && i.Appear.V < .01f && !i.Appear.Moving);
         list.Add(Apps.Trash); foreach (var i in list) { Ease(i.Appear, idt); Ease(i.Shift, idt); }
 
+        // on the side it sits below the top bar, and shrinks if there are more icons than fit
+        float from = Side != 0 && Config.I.MenuBar ? MenuBar.BarH : 0;
+        if (Side != 0) { float len = 0; foreach (var i in list) len += i.Appear * (i.Kind == Kind.Trash ? 1 : 1.21f); len = B * (len + .336f + .54f + 2.5f * Config.I.Magnify) + 20; if (len > w - from) B *= Math.Max(.3f, (w - from - 20) / (len - 20)); }
+
         // resting layout, then grow icons near the mouse
         float sepW = Gap * 1.6f; int n = list.Count; var rest = new float[n]; var size = new float[n]; float total = 0;
         for (int k = 0; k < n; k++) { if (list[k].Kind == Kind.Trash) total += sepW; rest[k] = total; total += (B + (k < n - 1 ? Gap : 0)) * list[k].Appear; }
-        float left0 = (w - total) / 2, mx = Mx < 0 && hover.V > .01f ? lastMx : Mx; if (Mx >= 0) lastMx = Mx;
+        float left0 = from + (w - from - total) / 2, mx = mu < 0 && hover.V > .01f ? lastMx : mu; if (mu >= 0) lastMx = mu;
         // the mouse arrives in whole pixels and uneven steps, so the icons follow a smoothed copy of it, about a fortieth of a second behind
         follow.To = mx; if (hover.V < .02f) follow.Snap(mx); else { Ease(follow, dt); if (hover.V > .01f) mx = follow.V; }
         float reach = (B + Gap) * 2.4f;
@@ -70,22 +100,22 @@ public class Dock : Surface
             if (!found) { if (mx < r0) found = true; else if (mx < r0 + cell || k == n - 1) { before += (size[k] - B) * Math.Clamp((mx - r0) / Math.Max(1, cell), 0, 1); /* across the gap too: stopping in the gaps made the dock stutter at every icon */ found = true; } else before += size[k] - B; }
             grown += (size[k] - B) * list[k].Appear;
         }
-        if (trace != null) trace.Add($"{System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.000},{Mx:0.00},{left0 + rest[n / 2] - before:0.000},{size[n / 2]:0.000},{hover.V:0.000}");
+        if (trace != null) trace.Add($"{System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.000},{mu:0.00},{left0 + rest[n / 2] - before:0.000},{size[n / 2]:0.000},{hover.V:0.000}");
         float left = left0 - (hover.V > .001f ? before : 0);
         float dockW = total + grown + PadX * 2, dockX = left - PadX;
 
-        Bounds = new RECT(X + (int)((left0 - PadX) * S), Y + (int)((h - 10 - DockH) * S), X + (int)((left0 + total + PadX) * S), Y + H);
-        var gl = MakeGlass(dockX, baseY, dockW, DockH, DockH * .315f); gl.Corner = 2.3f; Add(gl);
+        var me = Px(left0 - PadX, h - 10 - DockH, left0 + total + PadX, h); Bounds = new RECT(X + me.L, Y + me.T, X + me.R, Y + me.B);
+        var gb = Turn(dockX, baseY, dockW, DockH); var gl = MakeGlass(gb.x, gb.y, gb.w, gb.h, DockH * .315f); gl.Corner = 2.3f; Add(gl);
         NextLayer();
 
         // icons
-        on = Inside && Mx > Math.Min(dockX, left0 - PadX) - 8 && Mx < Math.Max(dockX + dockW, left0 + total + PadX) + 8 && My > h - 10 - DockH + Top - B * Config.I.Magnify * hover.V - 6;
+        on = Inside && mu > Math.Min(dockX, left0 - PadX) - 8 && mu < Math.Max(dockX + dockW, left0 + total + PadX) + 8 && mv > h - 10 - DockH + Top - B * Config.I.Magnify * hover.V - 6;
         placed.Clear(); float cur = left; float floor = baseY + Top + B; AppItem newHot = null;
         bool darkDots = D.Brightness(Bounds.L, Bounds.T, Bounds.W, Bounds.H) > .66f; var dotC = darkDots ? Black(.85f) : White(.95f);
         for (int k = 0; k < n; k++)
         {
             var it = list[k]; float s = size[k] * it.Appear;
-            if (it.Kind == Kind.Trash) { cur += sepW * .5f; Line(cur - Gap * .5f, baseY + DockH * .16f, cur - Gap * .5f, baseY + DockH * .84f, White(.34f), 1); cur += sepW * .5f; }
+            if (it.Kind == Kind.Trash) { cur += sepW * .5f; var ln = Turn(cur - Gap * .5f, baseY + DockH * .16f, 0, DockH * .68f); Line(ln.x, ln.y, ln.x + ln.w, ln.y + ln.h, White(.34f), 1); cur += sepW * .5f; }
             float x = cur + it.Shift.V, y = floor - s;
             if (it.BounceT >= 0)
             {
@@ -95,12 +125,12 @@ public class Dock : Surface
             cur += s + (k < n - 1 ? Gap : 0) * it.Appear; placed[it] = (x, s);
             if (it == dragItem) { x = dragX - s / 2; y = Math.Min(y, dragY - s / 2); }
             var dim = it == dragItem && dragY < baseY - 60 ? .5f : 1f;
-            A = Math.Clamp(it.Appear * 1.4f - .4f, 0, 1) * dim; DrawIcon(it, x, y, s); if (HasTile(it) && Pressed == "i" + it.Key && dragItem == null) Fill(x, y, s, s, Config.I.IconShape == "Circles" ? s / 2 : s * .30f, Black(.28f)); A = 1;
+            A = Math.Clamp(it.Appear * 1.4f - .4f, 0, 1) * dim; var ib = Turn(x, y, s, s); DrawIcon(it, ib.x, ib.y, s); if (HasTile(it) && Pressed == "i" + it.Key && dragItem == null) Fill(ib.x, ib.y, s, s, Config.I.IconShape == "Circles" ? s / 2 : s * .30f, Black(.28f)); A = 1;
             it.Mark.To = it.Wins.Contains(Apps.Active) ? 1 : 0; Ease(it.Mark, idt); // the app you're using gets a longer mark
-            if (Config.I.RunningDots && it.Wins.Count > 0) { float dr = B * .046f, half = dr * (1 + 2.1f * Math.Clamp(it.Mark.V, 0, 1.1f)); Fill(x + s / 2 - half, baseY + DockH - Bot * .42f - dr, half * 2, dr * 2, dr, dotC); }
-            var target = it; var ar = Area("i" + it.Key, x - Gap / 2, baseY - 4, s + Gap, DockH + 14, () => { App.Preview.Hide(); Apps.Click(target); });
-            ar.Right = () => Menu(target); ar.Drag = (a, b) => Dragging(target, a, b); ar.Drop = Dropped;
-            if (on && Mx >= ar.R.X && Mx < ar.R.X + ar.R.Width && My >= y - 6) newHot = it;
+            if (Config.I.RunningDots && it.Wins.Count > 0) { float dr = B * .046f, half = dr * (1 + 2.1f * Math.Clamp(it.Mark.V, 0, 1.1f)); Box(x + s / 2 - half, baseY + DockH - Bot * .42f - dr, half * 2, dr * 2, dr, dotC); }
+            var target = it; var ab = Turn(x - Gap / 2, baseY - 4, s + Gap, DockH + 14); var ar = Area("i" + it.Key, ab.x, ab.y, ab.w, ab.h, () => { App.Preview.Hide(); Apps.Click(target); });
+            ar.Right = () => Menu(target); ar.Drag = (a, b) => { var f = Flat(a, b); Dragging(target, f.x, f.y); }; ar.Drop = Dropped;
+            if (on && mu >= x - Gap / 2 && mu < x + s + Gap / 2 && mv >= y - 6) newHot = it;
         }
         if (newHot != hot) { hot = newHot; hotSince = Clock.Now; if (hot != null && App.Preview.Visible) { { var next = hot; int at = CenterOf(hot); Ui.Post(() => { if (next.Wins.Count > 0 && Config.I.Previews) App.Preview.Open(next, at, this); else App.Preview.HideSoon(); }); } } }
         hover.To = on && slide.V < .5f && !App.Popup.Visible ? 1 : 0; if (hover.Moving) Animating = true;
@@ -112,23 +142,22 @@ public class Dock : Surface
         tipAt.To = tipX; if (tip.V > .02f)
         {
             tipW.To = Measure(tipText, 13, 500) + 26; if (tip.V < .12f && tip.To > 0) { tipAt.Snap(tipX); tipW.Snap(tipW.To); } else { Ease(tipAt, dt); Ease(tipW, dt); } // the label glides from one icon to the next
-            float tw = tipW.V, th = 30, ty = baseY + Top + B - B * (1 + Config.I.Magnify) - th - 12 + (1 - tip.V) * 5;
-            float tx = Math.Clamp(tipAt.V - tw / 2, 6, w - tw - 6);
-            var g = MakeGlass(tx, ty, tw, th, 15, .5f); g.Alpha = Math.Clamp(tip.V, 0, 1); g.TailS = 8; g.TailX = tipAt.V - tx - tw / 2; g.Blur = 9; g.Tint = Theme.Light ? new Color4(1, 1, 1, .72f) : new Color4(.10f, .12f, .15f, .62f); g.Rim = .55f; g.ShadowS = 10; Add(g);
+            float tw = tipW.V, th = 30, near = baseY + Top + B - B * (1 + Config.I.Magnify) - 12 + (1 - tip.V) * 5, tx, ty; // near: the end of the label by the icon
+            if (Side == 0) { ty = near - th; tx = Math.Clamp(tipAt.V - tw / 2, 6, w - tw - 6); } else { tw = Math.Min(tw, near - 12); ty = tipAt.V - th / 2; tx = Side == 1 ? h - near : near - tw; }
+            var g = MakeGlass(tx, ty, tw, th, 15, .5f); g.Alpha = Math.Clamp(tip.V, 0, 1); if (Side == 0) { g.TailS = 8; g.TailX = tipAt.V - tx - tw / 2; } g.Blur = 9; g.Tint = Theme.Light ? new Color4(1, 1, 1, .72f) : new Color4(.10f, .12f, .15f, .62f); g.Rim = .55f; g.ShadowS = 10; Add(g);
             NextLayer(); A = Math.Clamp(tip.V, 0, 1); Text(tipText, tx, ty - 1, tw, th, 13, Fg, 500, 1); A = 1;
         }
 
         // only the dock itself catches the mouse; everything above it passes through
-        int Px(float v) => (int)(v * S);
-        if (slide.V > .98f && !slide.Moving) Region(new RECT(Px(left0 - PadX), H - 2, Px(left0 + total + PadX), H));
-        else if (hover.V > .01f || tip.V > .02f || dragItem != null) { float room = B * Config.I.Magnify * 3.2f + 60; Region(new RECT(Px(left0 - PadX - room), Px(h - 10 - DockH - (dragItem != null ? 160 : B * Config.I.Magnify + 70)), Px(left0 + total + PadX + room), H)); } // the same box the whole time: changing it in every frame is slow
-        else Region(new RECT(Px(dockX - 22), Px(Math.Min(baseY - 14, floor - B * 1.7f)), Px(dockX + dockW + 22), H));
+        if (slide.V > .98f && !slide.Moving) Region(Side == 0 ? new RECT(Bounds.L - X, H - 2, Bounds.R - X, H) : new RECT(Side == 1 ? 0 : W - 2, Bounds.T - Y, Side == 1 ? 2 : W, Bounds.B - Y));
+        else if (hover.V > .01f || tip.V > .02f || dragItem != null) { float room = B * Config.I.Magnify * 3.2f + 60; Region(Px(Math.Max(from, left0 - PadX - room), Side != 0 ? 0 : h - 10 - DockH - (dragItem != null ? 160 : B * Config.I.Magnify + 70), left0 + total + PadX + room, h)); } // the same box the whole time: changing it in every frame is slow
+        else Region(Px(dockX - 22, Math.Min(baseY - 14, floor - B * 1.7f), dockX + dockW + 22, h));
     }
     float lastMx; static long stepped = -1; List<string> trace;
     /// <summary>For testing: slides a pretend mouse along the dock at a steady speed and writes down where an icon was in every frame.</summary>
     public void Sweep(string file)
     {
-        float y = H / S - 45, a = (Bounds.L - X) / S + 20, b = (Bounds.R - X) / S - 20; new Thread(() =>
+        float y = Deep - 45, a = (Side == 0 ? Bounds.L - X : Bounds.T - Y) / S + 20, b = (Side == 0 ? Bounds.R - X : Bounds.B - Y) / S - 20; void Poke(float u, float v, int press) { var q = Turn(u, v, 0, 0); this.Poke(q.x, q.y, press); } new Thread(() =>
         {
             for (int k = 0; k < 90; k++) { Ui.Post(() => Poke(a, y, 0)); Thread.Sleep(10); }
             Ui.Post(() => { trace = new(); Surface.Times.Clear(); }); long t0 = Clock.Now; while (Clock.Now - t0 < 1600) { float x = a + (b - a) * (Clock.Now - t0) / 1600f; Ui.Post(() => Poke(x, y, 0)); Thread.Sleep(4); }
@@ -164,7 +193,7 @@ public class Dock : Surface
     void Dropped()
     {
         var it = dragItem; dragItem = null; Dirty = true; if (it == null) return;
-        if (dragY < H / S - 10 - DockH - 60) { it.Pinned = false; if (it.Wins.Count == 0) { it.Gone = true; it.Appear.To = 0; } } else it.Pinned = true;
+        if (dragY < Deep - 10 - DockH - 60) { it.Pinned = false; if (it.Wins.Count == 0) { it.Gone = true; it.Appear.To = 0; } } else it.Pinned = true;
         Apps.SavePins();
     }
 
@@ -186,7 +215,7 @@ public class Dock : Surface
             if (it.Wins.Count > 0) { m.Add(MenuItem.Line); m.Add(new(it.Wins.Count > 1 ? $"Close {it.Wins.Count} Windows" : "Quit", () => { foreach (var h in it.Wins.ToArray()) N.PostMessage(h, 0x10, 0, 0); })); }
         }
         m.Add(MenuItem.Line); m.Add(new("Dock Settings…", () => App.OpenSettings("Desktop & Dock")));
-        App.Popup.Open(this, m, CenterOf(it), Bounds.T - (int)(8 * S), true);
+        int c = CenterOf(it), gap = (int)(8 * S); if (Side == 0) App.Popup.Open(this, m, c, Bounds.T - gap, true); else App.Popup.Open(this, m, Side == 1 ? Bounds.R + gap : Bounds.L - gap, c, true, null, Side);
     }
 }
 
@@ -243,7 +272,7 @@ public class Preview : Surface
     void Tick()
     {
         if (!Visible) { ticking = false; return; } Ui.After(80, Tick); if (App.Hold) return;
-        N.GetCursorPos(out var p); bool on = p.X >= X && p.X < X + W && p.Y >= Y && p.Y < Y + H + 20 * S || (From ?? App.Dock).Inside && Item != null;
+        N.GetCursorPos(out var p); float side = Beside == 0 ? 0 : 20 * S; bool on = p.X >= X - side && p.X < X + W + side && p.Y >= Y && p.Y < Y + H + 20 * S || (From ?? App.Dock).Inside && Item != null;
         if (on && !soon) closeAt = 0; else if (closeAt == 0) closeAt = Clock.Now + 260; else if (Clock.Now > closeAt) Hide();
         if (Inside) soon = false;
         foreach (var c in cards.ToArray()) if (!N.IsWindow(c.H)) { cards.Remove(c); c.Cap?.Dispose(); if (cards.Count == 0) Hide(); else Layout(center); }
@@ -261,9 +290,11 @@ public class Preview : Surface
         }
         if (cards.Count == 0) return; Layout(cx); if (Visible) Dirty = true; else Show();
     }
+    int Beside => (From ?? App.Dock).Side;
     void Layout(int cx)
     {
         float w = cards.Sum(c => c.W + G) + 50, h = cards.Max(c => c.Ht) + 56; int pw = (int)(w * S), ph = (int)(h * S);
+        if (Beside != 0) { var b = From.Bounds; int over = (int)(14 * S), top = D.Mon.T + (int)(MenuBar.BarH * S); Place(Math.Clamp(Beside == 1 ? b.R - over : b.L - pw + over, D.Mon.L, Math.Max(D.Mon.L, D.Mon.R - pw)), Math.Clamp(cx - ph / 2, top, Math.Max(top, D.Mon.B - ph)), pw, ph); return; }
         Place(Math.Clamp(cx - pw / 2, D.Mon.L, Math.Max(D.Mon.L, D.Mon.R - pw)), (From ?? App.Dock).Bounds.T - ph + (int)(12 * S), pw, ph);
     }
     /// <summary>Preview cards made from pictures, used when filming.</summary>
@@ -285,7 +316,7 @@ public class Preview : Surface
         {
             if (c.Delay > 0) { c.Delay -= dt; Animating = true; } else Ease(c.In, dt);
             bool hot = Hot != null && Hot.EndsWith("#" + k); c.Lift.To = hot ? 1 : 0; Ease(c.Lift, dt);
-            float p = c.In.V, sc = .55f + .45f * p + c.Lift.V * .035f, w = c.W * sc, h = c.Ht * sc, cx = x + c.W / 2, cy = floor - c.Ht / 2 + (1 - p) * 46 - c.Lift.V * 5;
+            float p = c.In.V, sc = .55f + .45f * p + c.Lift.V * .035f, w = c.W * sc, h = c.Ht * sc, cx = x + c.W / 2 + (Beside == 0 ? 0 : (1 - p) * (Beside == 1 ? -24 : 24)), cy = floor - c.Ht / 2 + (Beside == 0 ? (1 - p) * 46 : 0) - c.Lift.V * 5;
             float rot = (1 - p) * (k % 2 == 0 ? -.22f : .16f); A = Math.Clamp(p * 1.3f, 0, 1); bool light = Theme.Light;
             var strip = light ? new Color4(.97f, .97f, .97f, 1) : new Color4(.15f, .15f, .16f, 1); var tex = c.Demo ?? c.Cap?.Srv;
             Add(new Glass { X = cx - w / 2, Y = cy - h / 2, W = w, H = h, R = 11 * sc, Corner = 2.3f, Alpha = A, ShadowA = .24f, ShadowS = 18, Rot = rot, Strip = Strip * sc, Outline = hot ? 2.5f : 0, Fill = White(1), Tint = strip, Tex = tex ?? Blank });

@@ -32,12 +32,10 @@ public static class Update
     public static string Button => Now switch { Step.Ready => "Update", Step.Looking or Step.Loading or Step.Swapping => null, _ => "Check" };
     public static void Press() { if (Now == Step.Ready) Go(); else if (Button != null) Task.Run(() => Look(false)); }
 
-    public static bool JustDone; // this is the first start after an update
     public static void Start()
     {
-        if (JustDone && Config.I.Welcomed) Ui.After(1500, () => App.UpdateCard.Welcome());
         Ui.After(30_000, Quiet); Ui.Every(24 * 3600_000, Quiet);
-        Ui.After(15_000, () => Task.Run(CleanUp));
+        Ui.After(15_000, () => Task.Run(() => { CleanUp(); Packed.Listed(); }));
     }
     public static void Quiet() { if (!Config.I.LookForUpdates) return; if (Now == Step.Ready) { if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() > Config.I.UpdateLater) App.UpdateCard.Offer(); } else if (Now is Step.Idle or Step.Newest or Step.Failed) Task.Run(() => Look(true)); }
 
@@ -115,7 +113,6 @@ public static class Update
     /// <summary>The new version's first moments: wait until the old one has put everything back and gone.</summary>
     public static void Arrive(string pid)
     {
-        JustDone = true;
         try { using var p = Process.GetProcessById(int.Parse(pid)); p.WaitForExit(15_000); } catch { }
         for (int i = 0; i < 50; i++) try { using var f = File.Open(Old, FileMode.Open, FileAccess.ReadWrite, FileShare.None); break; } catch (FileNotFoundException) { break; } catch { Thread.Sleep(100); }
     }

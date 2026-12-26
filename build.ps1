@@ -6,3 +6,6 @@ dotnet publish "$here\src\Flipside.csproj" -c Release -r win-x64 -o "$here\dist"
   -p:SelfContained=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=false `
   -p:DebugType=none -p:DebugSymbols=false "-p:PathMap=$here=Flipside" -v q -nologo -clp:NoSummary
 if ($LASTEXITCODE -eq 0) { Get-Item "$here\dist\Flipside.exe" | Select-Object Name, Length }
+
+# The installer, with Flipside.exe packed inside
+if ($LASTEXITCODE -eq 0) { & "$here\installer\build.ps1" }

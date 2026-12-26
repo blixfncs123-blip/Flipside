@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.Win32;
 using Vortice.Mathematics;
 
@@ -16,6 +16,7 @@ public class Config
     public string IconShape { get; set; } = "Glass tiles";    // Glass tiles, Circles, No tile
     public float DockSize { get; set; } = 48;
     public float Magnify { get; set; } = .36f;
+    public string DockSide { get; set; } = "Bottom";          // Bottom, Left, Right
     public string DockHide { get; set; } = "Covered";         // Never, Covered, Always
     public bool Previews { get; set; } = true;
     public bool RunningDots { get; set; } = true;
@@ -25,10 +26,19 @@ public class Config
     public bool MenuBar { get; set; } = true;
     public bool DockOn { get; set; } = true;
     public bool AllScreens { get; set; } = true;              // the dock and bar on every monitor, not just the main one
+    public string WelcomedFor { get; set; } = "";             // the version the welcome screen last played for, so it plays again after every update
+    public bool Welcomed { get; set; } = true;                // false only until the first-time setup has been finished
     public bool TrayIcons { get; set; } = true;
     public bool TrayOpen { get; set; } = false;
+    public bool Island { get; set; } = true;                  // the pill at the top for music, volume and timers
+    public long TimerEnd { get; set; }                        // when the timer rings, 0 for none
+    public double TimerLength { get; set; }
+    public long AwakeSince { get; set; }                      // Keep Awake: when the PC was turned on, 0 for off
     public bool WallpaperMotion { get; set; } = true;         // off: Flipside's own wallpapers and videos stay still
     public int WallpaperTip { get; set; } = 3;                // how many more times to point out the wallpapers, 0 once they've been looked at
+    public List<string> Widgets { get; set; } = new();        // "clock", "stats", "calendar"
+    public Dictionary<string, float[]> WidgetSpots { get; set; } = new();
+    public string[] Corners { get; set; } = { "Nothing", "Nothing", "Nothing", "Nothing" }; // hot corners: top left, top right, bottom left, bottom right
     public bool LookForUpdates { get; set; } = true;          // ask GitHub once a day if there is a newer version
     public long UpdateLater { get; set; }                     // don't bring up a new version again before this time
     public bool Seconds { get; set; } = false;
@@ -40,14 +50,14 @@ public class Config
     public string WebSearch { get; set; } = "https://www.google.com/search?q=";
     public bool SearchFiles { get; set; } = true;
     public bool SearchClipboard { get; set; } = true;
-    public bool Welcomed { get; set; }                        // the setup has been finished. Missing in settings from 1.02 and older, so those people see it once too
-    public string WelcomedFor { get; set; } = "";             // the version it was finished in
-    public long AwakeSince { get; set; }                      // Keep Awake: when the PC was turned on, 0 for off
-    public bool CountAsked { get; set; }                      // they have said yes or no to being counted. Nothing is sent before they have
     public bool CountMe { get; set; } = true;                // tell the maker that one more copy is on
+    public bool CountAsked { get; set; }                     // they have said yes or no to that. Nothing is sent before they have
     public bool ShowInScreenshots { get; set; } = false;
     public string Wallpaper { get; set; } = "";               // "" the normal one, "own:silk", or "video:C:\\clip.mp4"
     public List<string> Videos { get; set; } = new();
+    public string Ai { get; set; } = "";                      // which AI answers in the top bar; "" until one is picked
+    public Dictionary<string, string> AiModels { get; set; } = new();
+    public bool AiButton { get; set; } = true;
     public List<string> HiddenControls { get; set; } = new();
     public List<Pin> Pins { get; set; } = null;
 
@@ -60,16 +70,18 @@ public class Config
     }
     static readonly string PathName = Path.Combine(Dir, "config.json");
     static readonly JsonSerializerOptions Opt = new() { WriteIndented = true };
+    public static bool HadBeta; // the settings are from 1.01 beta or newer, which already had the moving wallpapers
     public static Config I = Load();
     static Config Load()
     {
-        try { if (File.Exists(PathName)) { var c = JsonSerializer.Deserialize<Config>(File.ReadAllText(PathName)) ?? new(); c.Wallpaper = Live.Renamed(c.Wallpaper); return c; } }
+        try { if (File.Exists(PathName)) { var t = File.ReadAllText(PathName); HadBeta = t.Contains("\"WallpaperMotion\""); var c = JsonSerializer.Deserialize<Config>(t) ?? new(); c.Wallpaper = Live.Renamed(c.Wallpaper); return c; } }
         catch (Exception e) { Log.Write("config unreadable, using defaults: " + e.Message); try { File.Copy(PathName, PathName + ".bad", true); } catch { } }
-        return new();
+        return new() { Welcomed = File.Exists(PathName) };
     }
     static readonly object L = new();
     public static void Save()
     {
+        if (Film.On) return;
         lock (L) try { var t = PathName + ".tmp"; File.WriteAllText(t, JsonSerializer.Serialize(I, Opt)); File.Move(t, PathName, true); }
             catch (Exception e) { Log.Write("config save: " + e.Message); }
     }

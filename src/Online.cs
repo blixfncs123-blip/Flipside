@@ -17,12 +17,21 @@ public static class Online
     static async Task Loop()
     {
         await Task.Delay(Test != null ? 500 : 20_000);
+        long next = 0;
         while (true)
         {
-            int wait = 600; if (Config.I.CountMe && Config.I.CountAsked) try { wait = await Say(); } catch { } // no internet, or the server is busy: try again next time
-            await Task.Delay(TimeSpan.FromSeconds(Test != null ? 3 : Math.Clamp(wait, 300, 86400)));
+            bool on = Config.I.CountMe && Config.I.CountAsked; long left = next - Environment.TickCount64;
+            if (on && left <= 0)
+            {
+                int wait = 600; try { wait = await Say(); } catch { } // no internet, or the server is busy: try again next time
+                left = Test != null ? 3000 : Math.Clamp(wait, 300, 86400) * 1000L; next = Environment.TickCount64 + left;
+            }
+            await yes.WaitAsync(on ? TimeSpan.FromMilliseconds(left) : Timeout.InfiniteTimeSpan); // after a no it sleeps until they change their mind
         }
     }
+    static readonly SemaphoreSlim yes = new(0);
+    /// <summary>They have just said yes, so they count from now on, not from the next round.</summary>
+    public static void Answered() { if (Config.I.CountMe && yes.CurrentCount == 0) yes.Release(); }
     static async Task<int> Say()
     {
         using var h = new HttpClient { Timeout = TimeSpan.FromSeconds(20) }; h.DefaultRequestHeaders.UserAgent.ParseAdd("Flipside");
@@ -33,5 +42,5 @@ public static class Online
 
 public partial class SettingsWindow
 {
-    void Counting() => Section("Counting", Row("Count me", "Shows the person who makes Flipside that one more copy is on, and which version. It never says who you are.", Toggle(Config.I.CountMe && Config.I.CountAsked, v => { Config.I.CountMe = v; Config.I.CountAsked = true; Config.Save(); })));
+    void Counting() => Section("Counting", Row("Count me", "Shows the person who makes Flipside that one more copy is on, and which version. It never says who you are.", Toggle(Config.I.CountMe && Config.I.CountAsked, v => { Config.I.CountMe = v; Config.I.CountAsked = true; Config.Save(); Online.Answered(); })));
 }

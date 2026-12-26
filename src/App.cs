@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Media;
@@ -9,7 +9,7 @@ namespace Flipside;
 
 public static class App
 {
-    public static int UiThread; public static Dock Dock; public static readonly List<Dock> Docks = new(); public static Preview Preview; public static MenuBar Bar; public static readonly List<MenuBar> Bars = new(); public static Popup Popup; public static ControlCenter Control; public static Search Search; public static Hint Hint; public static UpdateCard UpdateCard;
+    public static int UiThread; public static Dock Dock; public static readonly List<Dock> Docks = new(); public static Preview Preview; public static MenuBar Bar; public static readonly List<MenuBar> Bars = new(); public static Popup Popup; public static ControlCenter Control; public static Search Search; public static Chat Chat; public static Island Island; public static Hint Hint; public static UpdateCard UpdateCard; public static readonly List<Widget> Widgets = new();
     public static long Frame; public static volatile int Welcoming; // the first-time setup: 1 while it starts up, 2 while choosing, so the dock stays in view
     public static long OpenedAt; static bool quit; static IntPtr host; static readonly N.WndProc proc = Proc; static bool wasDown, wasEsc;
     public static bool HideFromCapture => true; public static bool Hold; // Hold: used by the test script to keep panels open
@@ -19,7 +19,11 @@ public static class App
     public static int Main(string[] a)
     {
         if (a.Length >= 3 && a[0] == "--guard") return Guard(int.Parse(a[1]), uint.Parse(a[2]), a.Length > 3 ? int.Parse(a[3]) : -1);
+        if (a.Length >= 2 && a[0] == "--aicheck") return Ai.Check(a);
+        if (a.Length >= 2 && a[0] == "--film") return Film.Run(a);
+        if (a.Length >= 2 && a[0] == "--boot") return Connect.Save(a[1]);
         if (a.Length >= 2 && a[0] == "--stills") { Gpu.Init(); foreach (var o in Live.Own) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(Live.Still(o.id, 1920, 1080, a.Length > 2 ? float.Parse(a[2]) : 0))); using var f = File.Create(Path.Combine(a[1], o.id + ".png")); e.Save(f); } return 0; }
+        if (a.Length >= 2 && a[0] == "--news") { Gpu.Init(); return News.Save(a[1]); }
         if (a.Length >= 3 && a[0] == "--icons") { Icons.Sheet(a[1], a[2], a.Length > 3 ? a[3] : "Dark", a.Length > 4 ? a[4] : "Glass tiles"); return 0; } // draws the icons of the listed apps into a folder, for testing
         if (a.Length == 2 && a[0] == "--updated") { Update.Arrive(a[1]); a = Array.Empty<string>(); }
         var running = N.FindWindow(HostClass, null);
@@ -35,8 +39,8 @@ public static class App
 
     static void Start()
     {
-        Log.Write("---- start"); UiThread = Environment.CurrentManagedThreadId; N.timeBeginPeriod(1); SynchronizationContext.SetSynchronizationContext(null);
-        Gpu.Wake = N.CreateEvent(0, false, false, null); Gpu.Init(); Theme.Update();
+        Log.Write("---- start"); var sw = Stopwatch.StartNew(); string took = ""; void Took(string n) { took += $"{n} {sw.ElapsedMilliseconds} ms, "; sw.Restart(); } UiThread = Environment.CurrentManagedThreadId; N.timeBeginPeriod(1); SynchronizationContext.SetSynchronizationContext(null);
+        Gpu.Wake = N.CreateEvent(0, false, false, null); Gpu.Init(); Theme.Update(); Took("graphics");
         var wc = new WNDCLASSEX { cbSize = Marshal.SizeOf<WNDCLASSEX>(), lpfnWndProc = Marshal.GetFunctionPointerForDelegate(proc), hInstance = N.GetModuleHandle(null), lpszClassName = HostClass }; N.RegisterClassEx(ref wc);
         host = N.CreateWindowEx(0x80, HostClass, "Flipside", 0x80000000, 0, 0, 0, 0, 0, 0, N.GetModuleHandle(null), 0);
 
@@ -44,12 +48,12 @@ public static class App
         var d = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = Taskbar.Real }; uint state = (uint)N.SHAppBarMessage(4, ref d);
         Process.Start(new ProcessStartInfo(Environment.ProcessPath, $"--guard {Environment.ProcessId} {state} {WinAnim.Native()}") { UseShellExecute = false, CreateNoWindow = true });
 
-        Popup = new Popup(); Preview = new Preview(); Control = new ControlCenter(); Dock = new Dock(Gpu.Main); Docks.Add(Dock); Bar = new MenuBar(Gpu.Main); Bars.Add(Bar); Search = new Search(); Hint = new Hint(); UpdateCard = new UpdateCard();
-        Gpu.Main.Start(); Screens(); Sound.Start(); Brightness.Start(); Media.Start(); Radios.Start(); Apps.Start(); Tray.Start(); Online.Start(); Update.Start();
-        WinKey.Start(); WinButtons.Start(); WinAnim.Begin(); SetHotkey(); Live.Apply(); Awake.Start(); Ui.Every(700, Taskbar.Update); Ui.Every(120, Surface.CheckMouse); Ui.Every(250, Arrange); Ui.After(120, () => { Refresh(); Log.Write("ready"); if (!Config.I.Welcomed) Welcome.Open(); }); Ui.After(9000, () => Task.Run(() => { GC.Collect(2, GCCollectionMode.Aggressive, true, true); })); // starting up leaves a lot behind
+        Popup = new Popup(); Preview = new Preview(); Control = new ControlCenter(); Dock = new Dock(Gpu.Main); Docks.Add(Dock); Bar = new MenuBar(Gpu.Main); Bars.Add(Bar); Search = new Search(); Chat = new Chat(); Island = new Island(); Hint = new Hint(); UpdateCard = new UpdateCard(); Took("panels");
+        Gpu.Main.Start(); Screens(); Sound.Start(); Brightness.Start(); Media.Start(); Radios.Start(); Apps.Start(); Tray.Start(); Online.Start(); Update.Start(); Took("services");
+        WinKey.Start(); WinButtons.Start(); WinAnim.Begin(); SetHotkey(); Live.Apply(); Corners.Apply(); Awake.Start(); Ui.Every(700, Taskbar.Update); Ui.Every(120, Surface.CheckMouse); Ui.Every(250, Arrange); Took("hooks"); Ui.After(120, () => { Took("first look"); Refresh(); Took("settings"); Log.Write($"took {took[..^2]}"); Log.Write("ready"); if (!Config.I.Welcomed) Welcome.Open(); else if (Config.I.WelcomedFor != Version) Welcome.Open(true); }); Ui.After(9000, () => Task.Run(() => { GC.Collect(2, GCCollectionMode.Aggressive, true, true); })); // starting up leaves a lot behind
         if (Config.I.ShowInScreenshots) Ui.After(900, () => ScreenshotMode(true));
     }
-    static int loops, msgs;
+    static int loops, msgs; static readonly int[] woke = new int[4]; // what the loop woke up for: a call from another thread, a window message, its own timers, or because it was drawing
     static readonly Dictionary<int, double> spent = new();
     /// <summary>Which threads used the processor since the last time this was asked.</summary>
     static string Busy()
@@ -71,14 +75,14 @@ public static class App
             bool drew = false, anim = false; Frame++;
             for (int i = 0; i < Surface.All.Count; i++) { var s = Surface.All[i]; if (s.OnScreen && (s.Dirty || s.Animating || s.UsesBackdrop && s.SeenSeq != s.D.Seq && s.Due)) { s.Render(dt); drew = true; s.FinishClose(); anim |= s.OnScreen && s.Animating; } }
             cont = anim;
-            if (drew) N.DwmFlush(); else N.MsgWaitForMultipleObjectsEx(1, ev, (uint)(Popup.Visible || Control.Visible ? Math.Min(wait, 15) : wait), 0x1CFF, 4);
+            if (drew) { N.DwmFlush(); woke[3]++; } else woke[N.MsgWaitForMultipleObjectsEx(1, ev, (uint)(Popup.Visible || Control.Visible ? Math.Min(wait, 15) : wait), 0x1CFF, 4) switch { 0 => 0, 1 => 1, _ => 2 }]++;
         }
     }
 
     public static void RedrawAll() { foreach (var s in Surface.All) s.Dirty = true; }
 
     /// <summary>Applies every setting.</summary>
-    public static void Refresh() { Theme.Update(); if (Icons.Restyle()) Search.WarmSoon(); SetHotkey(); Screens(); Arrange(); Taskbar.Update(); if (Config.I.TrayIcons) Tray.Start(); WinButtons.Start(); ScreenshotMode(Config.I.ShowInScreenshots); Apps.Refresh(); RedrawAll(); }
+    public static void Refresh() { Theme.Update(); if (Icons.Restyle()) Search.WarmSoon(); SetHotkey(); Screens(); Arrange(); Taskbar.Update(); if (Config.I.TrayIcons) Tray.Start(); WinButtons.Start(); Corners.Apply(); ScreenshotMode(Config.I.ShowInScreenshots); Apps.Refresh(); foreach (var k in Docks) k.Settle(); RedrawAll(); }
 
     /// <summary>Gives every other monitor its own dock and bar, the first time they're wanted.</summary>
     static void Screens()
@@ -94,12 +98,13 @@ public static class App
         var filled = Apps.Filled(); bool full = Apps.Fullscreen = filled.Contains(Gpu.Main), all = Config.I.AllScreens;
         foreach (var d in Gpu.Displays)
         {
-            bool on = (d.Main || all) && !(d.Main && Welcoming == 1), game = filled.Contains(d); if (game) foreach (var s in new Surface[] { Preview, Popup, Control }) if (s.D == d) s.Hide();
+            bool on = (d.Main || all) && !(d.Main && Welcoming == 1), game = filled.Contains(d); if (game) foreach (var s in new Surface[] { Preview, Popup, Control, Chat }) if (s.D == d) s.Hide();
             foreach (var b in Bars) if (b.D == d) { b.Reserve(on && Config.I.MenuBar); /* stays reserved in full-screen games so your windows don't jump around */ if (on && !game && Config.I.MenuBar) b.Show(); else b.Hide(); }
             foreach (var k in Docks) if (k.D == d) { if (on && !game && Config.I.DockOn) k.Show(); else k.Hide(); }
             if (!shotMode) d.Paused = !on || game && !(Search.Visible && Search.D == d);
         }
-        Gpu.Fps = Control.Visible || Popup.Visible || Search.Visible || Docks.Any(k => k.Inside) ? 30 : 20;
+        foreach (var k in Widget.Kinds) { bool on = Config.I.Widgets.Contains(k.id) && !full && Welcoming != 1; var w = Widgets.Find(x => x.Id == k.id); if (on && w == null) Widgets.Add(w = new Widget(k.id)); if (on) w.Show(); else w?.Hide(); }
+        Gpu.Fps = Control.Visible || Popup.Visible || Search.Visible || Chat.Visible || Docks.Any(k => k.Inside) ? 30 : 20;
         if (!full && Gpu.Frames > 0 && Environment.TickCount64 > nextWall && !Apps.Covered(new RECT(Gpu.Mon.L + 40, Gpu.Mon.T + 40, Gpu.Mon.R - 40, Gpu.Mon.B - 40))) { nextWall = Environment.TickCount64 + 120_000; Display.WantWallpaper(); }
         foreach (var s in Surface.All) s.Rest();
     }
@@ -163,18 +168,25 @@ public static class App
             case "drop": Dock.LoseGrab(); break;
             case "hint": Hint.Test(arg); break;
             case "update": if (arg == "state") Log.Write($"update {Update.Now}: {Update.Words}"); else if (arg.StartsWith("card ")) UpdateCard.Test(arg[5..]); else if (arg == "look") Update.Quiet(); else Update.Press(); break;
-            case "hintpic" or "previewpic" or "dockpic" or "updatepic" or "controlpic" or "searchpic" or "barpic": { (byte[] px, int w, int h) hp; lock (Gpu.Lock) hp = (cmd switch { "previewpic" => (Surface)Preview, "dockpic" => Dock, "updatepic" => UpdateCard, "controlpic" => Control, "searchpic" => Search, "barpic" => Bar, _ => Hint }).Snapshot(); var he = new PngBitmapEncoder(); he.Frames.Add(BitmapFrame.Create(BitmapSource.Create(hp.w, hp.h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32, null, hp.px, hp.w * 4))); using var hf = File.Create(arg); he.Save(hf); break; } // only the note or the dock itself
+            case "hintpic" or "previewpic" or "dockpic" or "updatepic" or "controlpic" or "searchpic" or "barpic" or "islandpic" or "menupic" or "chatpic": { (byte[] px, int w, int h) hp; lock (Gpu.Lock) hp = (cmd switch { "previewpic" => (Surface)Preview, "dockpic" => Dock, "updatepic" => UpdateCard, "controlpic" => Control, "searchpic" => Search, "barpic" => Bar, "islandpic" => Island, "menupic" => Popup, "chatpic" => Chat, _ => Hint }).Snapshot(); var he = new PngBitmapEncoder(); he.Frames.Add(BitmapFrame.Create(BitmapSource.Create(hp.w, hp.h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32, null, hp.px, hp.w * 4))); using var hf = File.Create(arg); he.Save(hf); break; } // only that panel, never the rest of the screen
             case "motion": Config.I.WallpaperMotion = arg == "on"; Live.Apply(); break; // for testing, not saved
+            case "tour": if (arg == "") CornerTour.Open(); else CornerTour.Test(arg); break;
+            case "corner": Corners.Test(arg); break;
             case "wallstate": Log.Write($"wallstate [{Config.I.Wallpaper}] problem [{Live.Problem}] {Live.Stats()}"); break;
             case "wallpaper": Live.Choose(arg == "none" ? "" : arg); break;
             case "control": Control.Open(arg.Length > 0 ? arg : "main", "cc", Gpu.Mon.R - 160); break;
-            case "awake": if (arg is "on" or "off") Awake.Set(arg == "on"); Log.Write("awake " + Awake.On); break;
-            case "welcome": if (arg == "state") Log.Write($"welcome {Welcoming} done {Config.I.Welcomed}"); else if (arg == "") Welcome.Open(); else if (arg.StartsWith("shot ")) Welcome.Shot(arg[5..]); else if (arg == "done") Welcome.Shut(); else Welcome.Turn(int.Parse(arg)); break;
-            case "close": ClosePopovers(); Search.Hide(); Preview.Hide(); break;
+            case "close": ClosePopovers(); Search.Hide(); Chat.Hide(); Preview.Hide(); break;
+            case "ai": Bar.OpenChat(); break; case "chat": Chat.Test(arg); break;
             case "preview": var it = Apps.Items.Find(x => x.Wins.Count > 0 && x.Name.Contains(arg, StringComparison.OrdinalIgnoreCase)); if (it != null) { Preview.Open(it, Gpu.Mon.L + Gpu.Mon.W / 2); } break;
-            case "stats": Surface.Times.Clear(); Gpu.CopyMs = 0; loops = msgs = Ui.Fired = 0; Busy(); var before = (Gpu.Frames, Gpu.Skipped, Process.GetCurrentProcess().TotalProcessorTime); Ui.After(3000, () => { var t = Process.GetCurrentProcess(); Log.Write($"stats 3s: frames {Gpu.Frames - before.Frames}, skipped {Gpu.Skipped - before.Skipped}, cpu {(t.TotalProcessorTime - before.TotalProcessorTime).TotalMilliseconds / 30:0.0}% of one core, memory {t.WorkingSet64 >> 20} MB, private {t.PrivateMemorySize64 >> 20} MB, managed {GC.GetTotalMemory(false) >> 20} of {GC.GetGCMemoryInfo().TotalCommittedBytes >> 20} MB, loops {loops}, messages {msgs}, timers {Ui.Fired}, by thread: {Busy()}, copy {Gpu.CopyMs:0} ms, " + string.Join(", ", Surface.Times.Select(k => $"{k.Key} x{k.Value.n} {k.Value.t:0} ms"))); }); break;
+            case "stats": Surface.Times.Clear(); Gpu.CopyMs = 0; loops = msgs = Ui.Fired = 0; Array.Clear(woke); Busy(); var before = (Gpu.Frames, Gpu.Skipped, Process.GetCurrentProcess().TotalProcessorTime); Ui.After(3000, () => { var t = Process.GetCurrentProcess(); Log.Write($"stats 3s: frames {Gpu.Frames - before.Frames}, skipped {Gpu.Skipped - before.Skipped}, cpu {(t.TotalProcessorTime - before.TotalProcessorTime).TotalMilliseconds / 30:0.0}% of one core, memory {t.WorkingSet64 >> 20} MB, private {t.PrivateMemorySize64 >> 20} MB, managed {GC.GetTotalMemory(false) >> 20} of {GC.GetGCMemoryInfo().TotalCommittedBytes >> 20} MB, loops {loops} (calls {woke[0]}, messages {woke[1]}, timers {woke[2]}, drawing {woke[3]}), messages {msgs}, timers {Ui.Fired}, by thread: {Busy()}, copy {Gpu.CopyMs:0} ms, " + string.Join(", ", Surface.Times.Select(k => $"{k.Key} x{k.Value.n} {k.Value.t:0} ms"))); }); break;
             case "winshow": WinAnim.Reveal(arg == "on"); break; case "shots": ScreenshotMode(arg == "on"); break; case "ping": Log.Write("ping"); break; case "closesettings": SettingsWindow.Shut(); break;
+            case "island": if (arg == "volume") Island.ShowVolume(); else Island.Look(3000); break;
             case "song": { var v = arg.Split((char)124); Media.Title = v[0]; Media.Artist = v.Length > 1 ? v[1] : ""; Media.Any = v[0].Length > 0; Media.Playing = v.Length > 2; RedrawAll(); break; } // for testing
+            case "packed": Log.Write($"packed {Packed.On}, at login {AtLogin}"); break; case "login": AtLogin = arg == "on"; Log.Write("at login " + AtLogin); break;
+            case "awake": if (arg is "on" or "off") Awake.Set(arg == "on"); Log.Write("awake " + Awake.On); break;
+            case "timer": if (arg == "stop") Countdown.Stop(); else if (Countdown.Read("timer " + arg) is { } len) Countdown.Start(len); break;
+            case "widgets": Config.I.Widgets = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList(); Arrange(); break; // for testing, not saved
+            case "welcome": if (arg == "state") Log.Write($"welcome {Welcoming} for [{Config.I.WelcomedFor}] this is [{Version}]"); else if (arg == "") Welcome.Open(); else if (arg == "news") Welcome.Open(true); else if (arg.StartsWith("shot ")) Welcome.Shot(arg[5..]); else if (arg == "done") Welcome.Shut(); else Welcome.Turn(int.Parse(arg)); break;
             case "screens": Config.I.AllScreens = arg == "all"; Refresh(); break; // for testing, not saved
             case "panels": foreach (var o in Surface.All) Log.Write($"panel {o.GetType().Name} on {o.D.Name} at {o.X},{o.Y} {o.W}x{o.H} visible {o.Visible} closing {o.Closing}"); break;
             case "timeclose": Log.Write("closing " + string.Join(", ", Surface.All.Where(x => x.Closing).Select(x => x.GetType().Name))); break;
@@ -182,8 +194,12 @@ public static class App
             case "shot2": if (Gpu.Displays.Count > 1) Shot(arg, Gpu.Displays[1]); break;
             case "whole": Gpu.Whole = arg == "on"; break;
             case "shot": Shot(arg); break;
-            case "mouse" or "click" or "right": var z = arg.Split(' '); Surface on = z[0] switch { "dock" => Dock, "bar" => Bar, "dock2" => Docks[^1], "bar2" => Bars[^1], "control" => Control, "menu" => Popup, "search" => Search, "hint" => Hint, "update" => UpdateCard, _ => Preview }; on.Poke(float.Parse(z[1]), z[2][0] == 'b' ? on.H / on.S - float.Parse(z[2][1..]) : float.Parse(z[2]), cmd == "click" ? 1 : cmd == "right" ? 2 : 0); break;
-            case "drag": var q = arg.Split(' '); Dock.PokeDrag(float.Parse(q[0]), float.Parse(q[1]), Dock.H / Dock.S - 45); break;
+            case "mouse" or "click" or "right": var z = arg.Split(' '); Surface on = z[0] switch { "dock" => Dock, "bar" => Bar, "dock2" => Docks[^1], "bar2" => Bars[^1], "control" => Control, "menu" => Popup, "search" => Search, "chat" => Chat, "island" => Island, "hint" => Hint, "update" => UpdateCard, "widget" => Widgets[0], _ => Preview }; on.Poke(float.Parse(z[1]), z[2][0] == 'b' ? on.H / on.S - float.Parse(z[2][1..]) : float.Parse(z[2]), cmd == "click" ? 1 : cmd == "right" ? 2 : 0); break;
+            case "edit": Widget.Edit(arg == "on"); break;
+            case "dragwidget": Widgets[0].PokeDrag(100, 100 + float.Parse(arg), 100); break;
+            case "spots": foreach (var w in Widgets) Log.Write($"widget {w.Id} at {w.X},{w.Y} editing {Widget.Editing}"); break;
+            case "drag": var q = arg.Split(' '); Dock.PokeDrag(float.Parse(q[0]), float.Parse(q[1]), Dock.Side == 1 ? 45 : (Dock.Side == 2 ? Dock.W : Dock.H) / Dock.S - 45, Dock.Side != 0); break;
+            case "side": Config.I.DockSide = arg; Refresh(); break; // for testing, not saved
             case "look": foreach (var o in arg.Split(' ')) { if (o is "Light" or "Dark" or "Auto") Config.I.Appearance = o; else Config.I.IconStyle = o.Replace("Plain", "Default").Replace("Black", "Dark"); } Theme.Update(); RedrawAll(); break;
             case "seq": Seq(arg.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), 0); break;
             case "quit": Quit(); break;
@@ -233,13 +249,15 @@ public static class App
 
     // ---------- settings, start-up, leaving ----------
 
-    public static string Version => "1.03";
+    /// <summary>"1.1", or "1.1.2" for a small fix. It comes from Flipside.csproj, so it only has to be changed there.</summary>
+    public static string Kind = ""; // a word after the version number, for special builds
+    public static string Version { get { var v = typeof(App).Assembly.GetName().Version; return (v.Build > 0 ? v.ToString(3) : v.ToString(2)) + Kind; } }
     public static void OpenSettings(string page) => SettingsWindow.Open(page);
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     public static bool AtLogin
     {
-        get { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("Flipside") != null; }
-        set { using var k = Registry.CurrentUser.CreateSubKey(RunKey); if (value) k.SetValue("Flipside", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("Flipside", false); }
+        get { if (Packed.On) return Packed.AtLogin; using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("Flipside") != null; }
+        set { if (Packed.On) { Packed.AtLogin = value; return; } using var k = Registry.CurrentUser.CreateSubKey(RunKey); if (value) k.SetValue("Flipside", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("Flipside", false); }
     }
     public static void Quit() { Awake.Set(false); quit = true; N.SetEvent(Gpu.Wake); }
     public static void Restart(string with = "") { try { Cleanup(); N.DestroyWindow(host); Process.Start(new ProcessStartInfo(Environment.ProcessPath, with) { UseShellExecute = true }); } catch (Exception e) { Log.Write("restart: " + e.Message); } quit = true; }
