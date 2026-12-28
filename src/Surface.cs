@@ -65,7 +65,7 @@ public abstract class Surface
     protected readonly List<Hit> hits = new(); List<Hit> last = new();
     public string Hot, Pressed; protected Hit grab; public float Mx = -1, My = -1; public bool Inside; float downX, downY; protected bool dragging;
     protected float A = 1;       // extra opacity for everything drawn
-    bool affinityOn = true;
+    protected bool affinityOn = true;
 
     protected Surface(string title, int x, int y, int w, int h, bool clickThrough = false, Display on = null)
     {

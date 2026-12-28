@@ -114,7 +114,7 @@ public static class App
     static void Arrange()
     {
         if (Config.I.Appearance == "Auto") { bool l = Theme.Light; Theme.Update(); if (l != Theme.Light) RedrawAll(); }
-        var filled = Apps.Filled(); bool full = Apps.Fullscreen = filled.Contains(Gpu.Main), all = Config.I.AllScreens;
+        var filled = Apps.Filled(); bool full = Apps.Fullscreen = filled.Contains(Gpu.Main), all = Config.I.AllScreens; Apps.Game = full && Apps.Filled(true).Contains(Gpu.Main);
         foreach (var d in Gpu.Displays)
         {
             bool on = (d.Main || all) && !(d.Main && Welcoming == 1), game = filled.Contains(d); if (game) foreach (var s in new Surface[] { Preview, Popup, Control, Chat, Folder }) if (s.D == d) s.Hide();
@@ -283,14 +283,18 @@ public static class App
     static void ScreenshotMode(bool on)
     {
         if (on == shotMode) return; shotMode = on;
-        if (on) { Grab(); if (!shotTimer) { shotTimer = true; Ui.Every(700, () => { if (shotMode && shotFor != N.GetForegroundWindow()) Grab(); }); } }
+        if (on) { Grab(); if (!shotTimer) { shotTimer = true; Ui.Every(700, () => { if (shotMode && shotFor != N.GetForegroundWindow() && !WinAnim.Busy) Grab(); }); } }
         else { foreach (var s in Surface.All) s.ApplyAffinity(true); foreach (var d in Gpu.Displays) d.Paused = false; }
     }
+    static int grab; static bool grabbing;
     static void Grab()
     {
-        shotFor = N.GetForegroundWindow(); foreach (var s in Surface.All) s.ApplyAffinity(true);
-        Ui.After(60, () => { if (!shotMode) return; foreach (var d in Gpu.Displays) { d.OneShot = true; d.Paused = false; } Ui.After(180, () => { if (!shotMode) return; foreach (var d in Gpu.Displays) d.Paused = true; foreach (var s in Surface.All) s.ApplyAffinity(false); RedrawAll(); }); });
+        int mine = ++grab; grabbing = true; shotFor = N.GetForegroundWindow(); foreach (var s in Surface.All) s.ApplyAffinity(true);
+        Ui.After(60, () => { if (!shotMode || mine != grab) return; foreach (var d in Gpu.Displays) { d.OneShot = true; d.Paused = false; } Ui.After(180, () => { if (shotMode && mine == grab) Grabbed(); }); });
     }
+    static void Grabbed() { grabbing = false; foreach (var d in Gpu.Displays) { d.OneShot = false; d.Paused = true; } foreach (var s in Surface.All) s.ApplyAffinity(false); RedrawAll(); }
+    /// <summary>A window is about to move. Recordings can't see Flipside while the still picture is being taken, so leave that for afterwards.</summary>
+    public static void PutOffGrab() { if (!shotMode || !grabbing) return; grab++; shotFor = 0; Grabbed(); }
 
     // ---------- settings, start-up, leaving ----------
 
