@@ -68,7 +68,7 @@ public static class Corners
 
     static void Go(string what, Display d)
     {
-        if (App.Welcoming != 0 || Apps.Filled().Contains(d)) { if (dry) Log.Write($"corner {what} skipped, busy screen"); return; }
+        if (App.Welcoming != 0 || Apps.Filled(true).Contains(d)) { if (dry) Log.Write($"corner {what} skipped, busy screen"); return; }
         if (dry) { Log.Write($"corner {what} on the screen at {d.Mon.L}"); return; }
         switch (what)
         {

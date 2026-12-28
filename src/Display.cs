@@ -23,6 +23,16 @@ public sealed class Display
    
     static volatile bool wallSoon; public static void WantWallpaper() => wallSoon = true;
 
+    RECT? now; /// <summary>Where this screen is right now. Differs from Mon while a game has changed the resolution.</summary>
+    public RECT Now => now ?? Mon;
+    /// <summary>Looks at the screens again. True when they are the same ones, at the same place, size and scale as when Flipside started.</summary>
+    public static bool SameScreens()
+    {
+        var found = N.Screens(); bool same = found.Count == Gpu.Displays.Count;
+        foreach (var d in Gpu.Displays) { if (!found.TryGetValue(d.Name, out var r)) { d.now = null; same = false; continue; } d.now = r; same &= r.L == d.Mon.L && r.T == d.Mon.T && r.R == d.Mon.R && r.B == d.Mon.B && ScaleOf(r) == d.Scale; }
+        return same;
+    }
+
     public static float ScaleOf(RECT r) { [DllImport("shcore")] static extern int GetDpiForMonitor(IntPtr m, int t, out uint x, out uint y); return GetDpiForMonitor(N.MonitorFromPoint(new POINT { X = r.L + 5, Y = r.T + 5 }, 2), 0, out uint d, out _) == 0 ? d / 96f : 1; }
 
     public void Create()

@@ -23,6 +23,7 @@ public class Popup : Surface
         mh = m.Sum(i => i.IsLine ? 11 : Row) + 10; int w = (int)((mw + Pad * 2) * S), h = (int)((mh + Pad * 2) * S);
         int px = up ? x - w / 2 : x - (int)(Pad * S), py = up ? y - h + (int)(Pad * S) : y - (int)(Pad * S);
         if (beside != 0) { px = beside == 1 ? x - (int)(Pad * S) : x - w + (int)(Pad * S); int slack = (int)((Pad - 6) * S), top = D.Mon.T + (int)(BarRoom * S) - slack; py = Math.Clamp(y - h / 2, top, Math.Max(top, D.Mon.B - h + slack)); }
+        else { int pad = (int)(Pad * S); if (!up && y + h - pad * 2 > D.Mon.B) { py = y - h + pad; above = true; } py = Math.Clamp(py, D.Mon.T - pad, Math.Max(D.Mon.T - pad, D.Mon.B - h + pad)); } // near the bottom it opens upwards, or its last items would be off the screen where nobody can click them
         px = Math.Clamp(px, D.Mon.L - (int)((Pad - 6) * S), D.Mon.R - w + (int)((Pad - 6) * S)); if (OnScreen) HideNow(); Place(px, py, w, h); Region(new RECT(0, up || beside != 0 ? 0 : (int)((Pad - 3) * S), w, h)); /* its empty edge used to lie over the bar and swallow clicks there */ fromX = up ? mw / 2 : Math.Clamp((x - px) / S - Pad, 0, mw); open.K = 460; open.D = 35; open.Snap(next ? .7f : 0); open.To = 1; Show(); App.OpenedAt = Clock.Now;
     }
     protected override bool ClosesSoftly => true; protected override bool Closed => open.V < .03f;
