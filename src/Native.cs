@@ -128,6 +128,15 @@ public static class N
     [DllImport("user32")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
     [DllImport("user32")] public static extern IntPtr MonitorFromPoint(POINT p, uint f);
     [DllImport("user32")] public static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO i);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct MONITORINFOEX { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name; }
+    [DllImport("user32", EntryPoint = "GetMonitorInfoW", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfoEx(IntPtr m, ref MONITORINFOEX i);
+    delegate bool MonProc(IntPtr m, IntPtr dc, IntPtr r, IntPtr l); [DllImport("user32")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonProc p, IntPtr l);
+    /// <summary>Every screen Windows shows the desktop on right now, by name.</summary>
+    public static Dictionary<string, RECT> Screens()
+    {
+        var all = new Dictionary<string, RECT>(); MonProc each = (m, _, _, _) => { var i = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() }; if (GetMonitorInfoEx(m, ref i)) all[i.Name] = i.rcMonitor; return true; };
+        EnumDisplayMonitors(0, 0, each, 0); GC.KeepAlive(each); return all;
+    }
     [DllImport("user32")] public static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("user32")] public static extern bool LockWorkStation();
     [DllImport("user32")] public static extern bool GetIconInfo(IntPtr h, out ICONINFO i);

@@ -149,13 +149,24 @@ public static class App
         KeyOk = bound == "Off" || N.RegisterHotKey(host, 1, mod, vk); if (!KeyOk) Log.Write("shortcut " + bound + " is used by another program");
     }
 
+    static int screenChange;
+    /// <summary>Starts again at the new size, but only if the screens really ended up different. Full-screen games change the resolution on the way in
+    /// and put it back on the way out, so while one is in front this waits to see what is left afterwards.</summary>
+    static void ScreensChanged(int mine, bool waited = false)
+    {
+        if (mine != screenChange) return; // changed again since, and that one is looking
+        if (Display.SameScreens()) { foreach (var s in Surface.All) N.SetWindowPos(s.Hwnd, 0, s.X, s.Y, s.W, s.H, N.SWP_NOACTIVATE | N.SWP_NOZORDER); Log.Write("screens are the same as before, carrying on"); return; } // Windows may have pushed ours about
+        var fg = N.GetForegroundWindow(); bool game = Gpu.Displays.Any(d => Apps.IsFullscreen(fg, d));
+        if (game || waited) Ui.After(1500, () => ScreensChanged(mine, game)); else Restart(); // one more look after a game, the old size can come back a moment later
+    }
+
     static IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l)
     {
         try
         {
             if (m == 0x312) { Search.Toggle(); return 0; }
             if (m == 0x4A) { var c = Marshal.PtrToStructure<COPYDATASTRUCT>(l); if (c.dwData == 77) { var s = Marshal.PtrToStringUni(c.lpData, c.cbData / 2); Ui.Post(() => Command(s)); return 1; } }
-            if (m == 0x7E) Ui.After(1500, () => Restart());          // resolution changed: start again at the new size
+            if (m == 0x7E) { int mine = ++screenChange; Display.SameScreens(); Ui.After(1500, () => ScreensChanged(mine)); }
             if (m is 0x16 or 0x11) { if (m == 0x16 && w != 0) { Awake.Set(false); Cleanup(); } return 1; }
         }
         catch (Exception e) { Log.Write("host: " + e); }

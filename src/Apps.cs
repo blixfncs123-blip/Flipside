@@ -213,7 +213,7 @@ public static class Apps
     {
         if (h == 0 || !N.IsWindowVisible(h) || N.IsIconic(h)) return false; N.GetWindowThreadProcessId(h, out uint pid); if (pid == Environment.ProcessId) return false;
         var c = N.Class(h); if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "FlipsideSurface" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "MultitaskingViewFrame" or "ForegroundStaging") return false;
-        N.GetWindowRect(h, out var r); var m = (on ?? Gpu.Main).Mon; if (!(r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B)) return false;
+        N.GetWindowRect(h, out var r); var m = (on ?? Gpu.Main).Now; if (!(r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B)) return false;
         return !N.IsZoomed(h) || ((long)N.GetWindowLongPtr(h, -16) & 0xC00000) == 0;
     }
 
@@ -225,7 +225,7 @@ public static class Apps
         // a video can fill one screen while you work on the other, so also look at the top window of each
         N.EnumWindows((h, _) =>
         {
-            if (!IsAppWindow(h) || N.IsIconic(h) || N.Class(h) == "FlipsideSurface") return true; N.GetWindowRect(h, out var r); var d = left.Find(x => { var m = x.Mon; int cx = (r.L + r.R) / 2, cy = (r.T + r.B) / 2; return cx >= m.L && cx < m.R && cy >= m.T && cy < m.B; });
+            if (!IsAppWindow(h) || N.IsIconic(h) || N.Class(h) == "FlipsideSurface") return true; N.GetWindowRect(h, out var r); var d = left.Find(x => { var m = x.Now; int cx = (r.L + r.R) / 2, cy = (r.T + r.B) / 2; return cx >= m.L && cx < m.R && cy >= m.T && cy < m.B; });
             if (d == null) return true; left.Remove(d); if (IsFullscreen(h, d)) full.Add(d); return left.Count > 0;
         }, 0);
         return full;
