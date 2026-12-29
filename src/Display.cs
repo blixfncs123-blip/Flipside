@@ -105,19 +105,27 @@ public sealed class Display
 
     // ---------- the last few moments of the main screen, for the window animations ----------
 
-    const int Kept = 3; static readonly ID3D11Texture2D[] moment = new ID3D11Texture2D[Kept]; static readonly long[] momentAt = new long[Kept]; static int momentNow; static long turned, wanted;
+    const int Kept = 3; static readonly ID3D11Texture2D[] moment = new ID3D11Texture2D[Kept]; static readonly long[] momentAt = new long[Kept]; static int momentNow; static readonly long[] momentFrom = new long[Kept]; static long turned, wanted, blindAt;
     /// <summary>Hands the memory back while the window animations can't run, such as during a full-screen game.</summary>
     static void Forget() { if (moment[momentNow] == null || Environment.TickCount64 - wanted < 2000) return; lock (Gpu.Lock) for (int i = 0; i < Kept; i++) { moment[i]?.Dispose(); moment[i] = null; } }
     void Remember(ID3D11Texture2D t, long now)
     {
-        wanted = now; if (now - turned > 95) { momentNow = (momentNow + 1) % Kept; turned = now; } int i = momentNow; moment[i] ??= Gpu.Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)Mon.W, (uint)Mon.H, 1, 1, BindFlags.ShaderResource));
+        wanted = now; if (now - turned > 95) { momentNow = (momentNow + 1) % Kept; turned = momentFrom[momentNow] = now; } int i = momentNow; moment[i] ??= Gpu.Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)Mon.W, (uint)Mon.H, 1, 1, BindFlags.ShaderResource));
         Gpu.Ctx.CopySubresourceRegion(moment[i], 0, 0, 0, 0, t, 0); momentAt[i] = now;
     }
-    /// <summary>The newest picture of the main screen taken before this time. Call with the lock held.</summary>
-    public static ID3D11Texture2D Recent(int tick, int back)
+    /// <summary>What the main screen looked like this long before the event, or nothing if that isn't known for certain: the picture has to show
+    /// the screen as it was after the time given, and none are taken while the glass holds a still picture. Call with the lock held.</summary>
+    public static ID3D11Texture2D Recent(int tick, int back, int after)
     {
         // a window can be on screen a little before its event arrives, so look a bit further back
-        ID3D11Texture2D best = null; for (int k = 0; k < Kept; k++) { int i = (momentNow - k + Kept) % Kept; if (moment[i] == null) break; best = moment[i]; if ((int)momentAt[i] - tick < -back) break; } return best;
+        int at = tick - back; if (at - (int)blindAt < 150) return null;
+        for (int k = 0; k < Kept; k++)
+        {
+            int i = (momentNow - k + Kept) % Kept; if (moment[i] == null) return null; if ((int)momentAt[i] - at > 0) continue;
+            bool still = k == 0 || (int)momentFrom[(i + 1) % Kept] - at > 0; // nothing had changed yet between this picture and the moment asked for
+            return (still ? at : (int)momentAt[i]) - after >= 0 ? moment[i] : null;
+        }
+        return null;
     }
 
     // ---------- live picture ----------
@@ -134,7 +142,7 @@ public sealed class Display
         {
             try
             {
-                if (Main && !History) Forget();
+                if (Main && (Paused || !History)) blindAt = Environment.TickCount64; if (Main && !History) Forget();
                 if (Paused && !OneShot) { Thread.Sleep(60); continue; }
                 if (dup == null)
                 {

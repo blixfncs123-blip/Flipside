@@ -34,7 +34,7 @@ public static class Apps
     public static readonly AppItem Launcher = new() { Kind = Kind.Launcher, Key = "launcher", Name = "Apps", Pinned = true };
     public static readonly AppItem Trash = new() { Kind = Kind.Trash, Key = "trash", Name = "Recycle Bin", Pinned = true };
     public static IntPtr Active; public static string ActiveName = "Desktop"; public static AppItem ActiveApp; public static bool TrashFull;
-    public static bool Fullscreen; public static event Action Changed;
+    public static bool Fullscreen, Game; /* Game: and it isn't just a maximised window */ public static event Action Changed;
     static readonly Dictionary<IntPtr, (string exe, string aumid)> ident = new();
     static readonly N.WinEventProc hook = OnEvent; static bool queued; static HashSet<IntPtr> seen = new(); static int lastSig;
     static readonly int me = Environment.ProcessId;
@@ -210,7 +210,7 @@ public static class Apps
             else if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "") ActiveName = "File Explorer";
             else if (IsAppWindow(fg)) { var (e, a) = Identify(fg); ActiveName = NameOf(e, a); }
         }
-        if (IsFullscreen(fg)) Fullscreen = true;
+        if (IsFullscreen(fg)) { Fullscreen = true; Game |= IsGame(fg); }
         var sig = new HashCode(); sig.Add(Active); sig.Add(ActiveName); foreach (var i in Items) { sig.Add(i.Key); sig.Add(i.Name); sig.Add(i.Gone); sig.Add(i.Appear.Moving); foreach (var h in i.Wins) sig.Add(h); }
         int now = sig.ToHashCode(); if (now != lastSig) { lastSig = now; Changed?.Invoke(); }
     }
@@ -223,10 +223,14 @@ public static class Apps
         return !N.IsZoomed(h) || ((long)N.GetWindowLongPtr(h, -16) & 0xC00000) == 0;
     }
 
+    /// <summary>Some apps draw their own title bar and cover the whole screen when maximised. They look like a game, but they aren't one.</summary>
+    static bool OnlyMaximised(IntPtr h) => N.IsZoomed(h) && ((long)N.GetWindowLongPtr(h, -16) & 0x40000) != 0;
+    public static bool IsGame(IntPtr h) => IsFullscreen(h) && !OnlyMaximised(h);
+
     /// <summary>Which screens a game or video is covering completely right now. Some apps draw their own title bar and cover the whole screen when maximised: with games on, those don't count.</summary>
     public static HashSet<Display> Filled(bool games = false)
     {
-        var full = new HashSet<Display>(); var fg = N.GetForegroundWindow(); bool Fills(IntPtr w, Display s) => IsFullscreen(w, s) && !(games && N.IsZoomed(w) && ((long)N.GetWindowLongPtr(w, -16) & 0x40000) != 0); foreach (var d in Gpu.Displays) if (Fills(fg, d)) full.Add(d);
+        var full = new HashSet<Display>(); var fg = N.GetForegroundWindow(); bool Fills(IntPtr w, Display s) => IsFullscreen(w, s) && !(games && OnlyMaximised(w)); foreach (var d in Gpu.Displays) if (Fills(fg, d)) full.Add(d);
         var left = Gpu.Displays.Where(d => !full.Contains(d)).ToList(); if (left.Count == 0) return full;
         // a video can fill one screen while you work on the other, so also look at the top window of each
         N.EnumWindows((h, _) =>
@@ -251,8 +255,8 @@ public static class Apps
         if (i.Kind == Kind.Trash) { N.Open("explorer.exe", "shell:RecycleBinFolder"); return; }
         if (i.Kind == Kind.Launcher) { App.Search.Toggle("Apps"); return; }
         if (i.Wins.Count == 0) { Start(i); return; }
-        if (i.Wins.Contains(Active) && !N.IsIconic(Active)) { foreach (var h in i.Wins) N.ShowWindowAsync(h, 6); return; }
-        N.Focus(i.Wins.FirstOrDefault(h => !N.IsIconic(h), i.Wins[0]));
+        if (i.Wins.Contains(Active) && !N.IsIconic(Active)) { WinAnim.Lower(Active); foreach (var h in i.Wins) if (h != Active) N.ShowWindowAsync(h, 6); return; }
+        WinAnim.Raise(i.Wins.FirstOrDefault(h => !N.IsIconic(h), i.Wins[0]));
     }
     public static void Start(AppItem i)
     {
