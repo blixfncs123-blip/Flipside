@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 አዲስ አቃፊ
 
+Run as administrator
+እንደ አስተዳዳሪ አሂድ
+
 Show in File Explorer
 በFile Explorer አሳይ
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+ከWindows የተግባር አሞሌ መተግበሪያዎችን አክል
+
+top
+ላይ
+
+Hide the menu bar
+የምናሌ አሞሌን ደብቅ
+
+Leave these apps alone
+እነዚህን መተግበሪያዎች አትንካ
+
+Add an app
+መተግበሪያ አክል
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside መስኮቶቹን አይነካም። አንድ መተግበሪያ ችግር ካሳየ ይህን ይሞክሩ።
+
+Open it first
+መጀመሪያ ይክፈቱት

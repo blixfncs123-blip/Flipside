@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Vortice.Mathematics;
@@ -6,12 +6,12 @@ using Windows.ApplicationModel.DataTransfer;
 
 namespace Flipside;
 
-public class Found { public string Type, Title, Sub, IconPath, Sym, Tag; public Action Act; public float Score; }
+public class Found { public string Type, Title, Sub, IconPath, Sym, Tag, Folder, App /* the id of an app, so it can be kept in the dock */; public Action Act; public float Score; }
 
 /// <summary>The search box in the middle of the screen: apps, settings, files, actions, clipboard and the web.</summary>
 public class Search : Surface
 {
-    const float WW = 620, M = 34, Head = 58, Row = 54;
+    const float WW = 620, M = 52, Head = 58, Row = 54;
     protected override bool TakesFocus => true;
     string q = ""; int caret; bool all; int sel; string filter; float scroll; long blink; int asked;
     List<Found> found = new(); List<Found> files = new(), clips = new(); readonly Spring open = new(0, 380, 30), height = new(Head, 420, 38), selY = new(0, 620, 46), scr = new(0, 420, 40);
@@ -26,9 +26,20 @@ public class Search : Surface
     public void Toggle(string startFilter = null, Display on = null)
     {
         if (Visible) { Hide(); return; }
-        App.ClosePopovers(); App.Preview.Hide(); q = ""; caret = 0; all = false; sel = 0; filter = startFilter; files.Clear(); clips.Clear(); scr.Snap(0); scroll = 0; if (OnScreen) HideNow(); Put(on ?? (Config.I.AllScreens ? Under() : Gpu.Main)); (open.K, open.D, height.K, height.D) = (380, 30, 420, 38); open.Snap(0); open.To = 1; Update(); height.Snap(height.To); blink = Clock.Now; N.GetCursorPos(out still); Show(); App.OpenedAt = Clock.Now;
+        adding = false; kept.Clear(); App.ClosePopovers(); App.Preview.Hide(); q = ""; caret = 0; all = false; sel = 0; filter = startFilter; files.Clear(); clips.Clear(); scr.Snap(0); scroll = 0; if (OnScreen) HideNow(); Put(on ?? (Config.I.AllScreens ? Under() : Gpu.Main)); (open.K, open.D, height.K, height.D) = (380, 30, 420, 38); open.Snap(0); open.To = 1; Update(); height.Snap(height.To); blink = Clock.Now; N.GetCursorPos(out still); Show(); App.OpenedAt = Clock.Now;
         if (Config.I.SearchClipboard) LoadClips();
     }
+    bool adding; readonly Dictionary<string, bool> kept = new();
+    /// <summary>All the apps, but a click puts one in the dock instead of opening it, and it stays open so you can pick a few.</summary>
+    public void Adding(Display on) { if (Visible) HideNow(); Toggle("Apps", on); adding = true; Dirty = true; }
+    bool Kept(Found f) { if (f.App == null) return false; if (!kept.TryGetValue(f.App, out var k)) kept[f.App] = k = Apps.Kept(f.App, f.Title); return k; }
+    void Keep(Found f) { bool on = !Kept(f); Apps.Keep(f.App, f.Title, on); kept[f.App] = on; Dirty = true; }
+    void More(Found f)
+    {
+        if (f.App == null) return; N.GetCursorPos(out var p); var open = Apps.Resolve(f.App, f.Title).open; var m = new List<MenuItem> { new("Open", () => { Hide(); f.Act?.Invoke(); }) };
+        if (Apps.AsAdmin(open) != null) m.Add(new("Run as administrator", () => { Hide(); N.OpenAsAdmin(open, App.Host, _ => { }); })); m.Add(MenuItem.Line); m.Add(new(Kept(f) ? "Remove from Dock" : "Keep in Dock", () => Keep(f))); App.Popup.Open(this, m, p.X, p.Y, false);
+    }
+    void Tick(float x, float y) { Fill(x, y, 18, 18, 9, Theme.Blue); Sym("\uE73E", x + 9, y + 9, 10, White()); }
     static Display Under() { N.GetCursorPos(out var p); return Gpu.At(p.X, p.Y); }
     void Put(Display d) { if (Film.On) return; D = d; Place(d.Mon.L + (int)((d.Mon.W / S - WW - M * 2) / 2 * S), d.Mon.T + (int)((d.Mon.H / S * .20f - M) * S), (int)((WW + M * 2) * S), (int)((560 + M * 2) * S)); }
     public void Demo(string s) { if (!Visible) Toggle(); q = s; caret = s.Length; Changed(); }
@@ -81,7 +92,7 @@ public class Search : Surface
     static void SetClip(string s) { try { System.Windows.Clipboard.SetText(s); } catch (Exception e) { Log.Write("clipboard: " + e.Message); } }
     void Move(int d) { if (found.Count == 0) return; sel = Math.Clamp(sel + d, 0, found.Count - 1); Reveal(); Dirty = true; }
     void NextFilter(int d) { var t = Types(); if (t.Count == 0) return; int i = filter == null ? -1 : t.IndexOf(filter); i += d; filter = i < 0 || i >= t.Count ? null : t[i]; sel = 0; Update(); }
-    void Run(int i) { if (i < 0 || i >= found.Count) return; var f = found[i]; Hide(); f.Act?.Invoke(); Tips.Did("search"); if (f.Type == "Clipboard") Tips.Did("copied"); if (f.Title.StartsWith('=')) Tips.Did("sums"); }
+    void Run(int i) { if (i < 0 || i >= found.Count) return; var f = found[i]; if (adding && f.App != null) { Keep(f); return; } Hide(); f.Act?.Invoke(); Tips.Did("search"); if (f.Type == "Clipboard") Tips.Did("copied"); if (f.Title.StartsWith('=')) Tips.Did("sums"); }
     void Changed()
     {
         all = false; blink = Clock.Now; N.GetCursorPos(out still); if (q.Length == 0) { files.Clear(); if (filter != "Apps") filter = null; } sel = 0; scr.Snap(0); Update(); int mine = ++asked; var text = q;
@@ -126,18 +137,23 @@ public class Search : Surface
             l = l.OrderByDescending(f => f.Score).ThenBy(f => f.Title.Length).ToList();
             l.Add(new Found { Type = "Web", Title = $"Search “{t}” on the web", Sub = "Web · Your browser", Sym = "\uE774", Act = () => N.Open(Config.I.WebSearch + Uri.EscapeDataString(t)) });
         }
-        everything = l; if (filter != null && t.Length > 0 && !l.Any(f => f.Type == filter)) filter = null; found = (filter == null ? l : l.Where(f => f.Type == filter)).Take(GridMode ? 2000 : 40).ToList(); if (sel >= found.Count) sel = 0;
+        if (adding) l.RemoveAll(f => f.App == null); everything = l; if (filter != null && t.Length > 0 && !l.Any(f => f.Type == filter)) filter = null; found = (filter == null ? l : l.Where(f => f.Type == filter)).Take(GridMode ? 2000 : 40).ToList(); if (sel >= found.Count) sel = 0;
         height.To = GridMode ? 520 : found.Count == 0 ? Head : Head + 46 + Math.Min(found.Count, 6) * Row + 10; Reveal(); Dirty = true;
     }
-    static Found AppHit(string id, string name, float s) { var (icon, open) = Apps.Resolve(id, name); return new Found { Type = "Apps", Title = name, Sub = "App", IconPath = icon, Sym = id.StartsWith("steam:") ? "\uE7FC" : "\uECAA", Score = s, Act = () => N.Open(open) }; }
+    static Found AppHit(string id, string name, float s) { var (icon, open) = Apps.Resolve(id, name); return new Found { Type = "Apps", App = id, Title = name, Sub = "App", IconPath = icon, Sym = id.StartsWith("steam:") ? "\uE7FC" : "\uECAA", Score = s, Act = () => N.Open(open) }; }
 
     static string Calc(string t)
     {
         if (!Regex.IsMatch(t, @"^[\d\s.,+\-*/x()%]+$") || !Regex.IsMatch(t, @"\d\s*[+\-*/x%]\s*[\d(]")) return null;
         try { var e = Regex.Replace(t.Replace(",", "").Replace("x", "*"), @"(?<![\d.])(\d+)(?![\d.])", "$1.0"); var v = Convert.ToDouble(new DataTable().Compute(e, null), CultureInfo.InvariantCulture); return double.IsFinite(v) ? v.ToString("#,##0.########") : null; } catch { return null; }
     }
+    static bool Junk(string path) => path.Contains(@"\node_modules\") || Regex.IsMatch(path, @"\\(\.[^\\]+|Safe Browsing|User Data|Cache|\$Recycle\.Bin)\\", RegexOptions.IgnoreCase) || path.Contains(@"\AppData\") || path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
+    static Found AFile(string path, string name, bool dir, string t) => new() { Type = "Files", Title = name, Sub = dir ? "Folder" : Path.GetFileName(Path.GetDirectoryName(path)) is { Length: > 0 } up ? up : Path.GetPathRoot(path), IconPath = dir ? null : path, Sym = dir ? "\uE8B7" : null, Folder = dir ? path : null, Score = Math.Max(.3f, Match(name, t)) * .84f, Act = () => N.Open(path) };
+    static Found Counted(Found f) { if (f.Folder != null) try { int n = Directory.EnumerateFileSystemEntries(f.Folder).Take(1000).Count(); f.Sub = $"Folder · {n}{(n == 1000 ? "+" : "")} items"; } catch { } return f; }
+    internal static List<Found> Files(string t) => FileSearch(t); // for the test bench
     static List<Found> FileSearch(string t)
     {
+        if (Config.I.UseEverything) try { if (Voidtools.Find(t) is { } all) return all.Where(i => !Junk(i.Path)).Select((i, n) => (f: AFile(i.Path, i.Name, i.Folder, t), n)).OrderByDescending(x => x.f.Score).ThenBy(x => x.n).Take(12).Select(x => Counted(x.f)).ToList(); } catch (Exception e) { Log.Write("Everything: " + e.Message); }
         // Windows' own search index, so nothing is scanned and it's instant
         var l = new List<Found>(); dynamic con = null, rs = null;
         try
@@ -148,9 +164,7 @@ public class Search : Surface
             while (!rs.EOF && l.Count < 12)
             {
                 string path = rs.Fields.Item(0).Value as string, name = rs.Fields.Item(1).Value as string, type = rs.Fields.Item(2).Value as string; rs.MoveNext();
-                if (path == null || path.Contains(@"\node_modules\") || System.Text.RegularExpressions.Regex.IsMatch(path, @"\\(\.[^\\]+|Safe Browsing|User Data|Cache|\$Recycle\.Bin)\\", System.Text.RegularExpressions.RegexOptions.IgnoreCase) || path.Contains(@"\AppData\") || path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) continue; bool dir = type == "Directory"; string sub = dir ? "Folder" : Path.GetFileName(Path.GetDirectoryName(path));
-                if (dir) try { int n = Directory.EnumerateFileSystemEntries(path).Take(1000).Count(); sub = $"Folder · {n}{(n == 1000 ? "+" : "")} items"; } catch { }
-                l.Add(new Found { Type = "Files", Title = name, Sub = sub, IconPath = dir ? null : path, Sym = dir ? "\uE8B7" : null, Score = Match(name, t) * .84f, Act = () => N.Open(path) });
+                if (path == null || Junk(path)) continue; l.Add(Counted(AFile(path, name, type == "Directory", t)));
             }
         }
         catch (Exception e) { Log.Write("file search: " + e.Message); }
@@ -183,10 +197,10 @@ public class Search : Surface
         var fg = Fg; var fg2 = Fg2; var soft = Theme.Light ? Black(.07f) : White(.10f);
         Sym("\uE721", x + 31, y + Head / 2, 20, fg2); float tx = x + 58; bool any = q.Length > 0; L.Raw = any; float tw = Measure(q, 21);
         if (all && any) Fill(tx - 2, y + 15, tw + 4, 28, 4, new Color4(Theme.Blue.R, Theme.Blue.G, Theme.Blue.B, .55f));
-        Text(any ? q : filter == "Apps" ? "Search apps" : "Search", tx, y, WW - 130, Head - 2, 21, any ? fg : new Color4(fg.R, fg.G, fg.B, .42f)); L.Raw = true; float cx = tx + Measure(q[..caret], 21); L.Raw = false;
+        Text(any ? q : adding ? "Click the apps you want in the dock" : filter == "Apps" ? "Search apps" : "Search", tx, y, WW - 130, Head - 2, 21, any ? fg : new Color4(fg.R, fg.G, fg.B, .42f)); L.Raw = true; float cx = tx + Measure(q[..caret], 21); L.Raw = false;
         if ((Clock.Now - blink) % 1060 < 560 || Clock.Now - blink < 400) Fill(cx, y + 17, 2, 25, 1, Theme.Blue); Ui.After(280, () => { if (Visible) Dirty = true; });
         var top = found.Count > 0 && sel < found.Count ? found[sel] : null;
-        if (any && top != null && tw < 330) { string verb = top.Type switch { "Clipboard" => "Copy", "Web" => "Search", "Actions" => top.Title[0] == '=' ? top.Title : "Run", _ => "Open" }; Text("—  " + verb, tx + tw + 8, y, 260, Head - 2, 18, new Color4(fg.R, fg.G, fg.B, .5f)); }
+        if (any && top != null && tw < 330) { string verb = adding ? Kept(top) ? "Remove from Dock" : "Keep in Dock" : top.Type switch { "Clipboard" => "Copy", "Web" => "Search", "Actions" => top.Title[0] == '=' ? top.Title : "Run", _ => "Open" }; Text("—  " + verb, tx + tw + 8, y, 260, Head - 2, 18, new Color4(fg.R, fg.G, fg.B, .5f)); }
         if (top != null && !GridMode) Icon(top, x + WW - 48, y + Head / 2 - 14, 28);
         if (h < Head + 20) { A = 1; Clicks(x, y, h); return; }
         Line(x + 18, y + Head, x + WW - 18, y + Head, Theme.Light ? Black(.12f) : White(.15f)); var dc = Gpu.Dc;
@@ -198,7 +212,7 @@ public class Search : Surface
             for (int i = 0; i < found.Count; i++)
             {
                 float gx = x + 14 + i % Cols * cw, gy = y + Head + 10 + i / Cols * Cell - scr.V; if (gy > y + h || gy + Cell < y + Head) continue; int n = i; if (i == sel) Fill(gx + 5, gy, cw - 10, Cell - 6, 13, soft);
-                Icon(found[i], gx + cw / 2 - 24, gy + 9, 48); L.Raw = true; Text(found[i].Title, gx + 7, gy + 62, cw - 14, 24, 12, fg, 450, 1); L.Raw = false; var ar = Area("g" + i, gx, Math.Max(gy, y + Head), cw, Cell, () => Run(n)); ar.Enter = () => { if (Moved_()) sel = n; }; ar.Wheel = Wheel;
+                Icon(found[i], gx + cw / 2 - 24, gy + 9, 48); L.Raw = true; Text(found[i].Title, gx + 7, gy + 62, cw - 14, 24, 12, fg, 450, 1); L.Raw = false; var ar = Area("g" + i, gx, Math.Max(gy, y + Head), cw, Cell, () => Run(n)); ar.Enter = () => { if (Moved_()) sel = n; }; ar.Wheel = Wheel; var ff = found[i]; ar.Right = () => More(ff); if (adding && Kept(ff)) Tick(gx + cw / 2 + 13, gy + 4);
             }
             dc.PopAxisAlignedClip(); A = 1; Clicks(x, y, h); return;
         }
@@ -208,12 +222,13 @@ public class Search : Surface
         for (int i = 0; i < found.Count; i++)
         {
             float ry = top0 + i * Row - scr.V; if (ry > y + h || ry + Row < top0) continue; int n = i; var f = found[i]; Icon(f, x + 24, ry + 10, 32); L.Raw = f.Type is "Apps" or "Files" or "Clipboard"; Text(f.Title, x + 68, ry + 6, WW - 100, 22, 14.5f, fg, 500); L.Raw = false; Text(f.Sub, x + 68, ry + 26, WW - 100, 18, 12, fg2);
-            var ar = Area("r" + i, x + 12, Math.Max(ry, top0), WW - 24, Row, () => Run(n)); ar.Enter = () => { if (Moved_()) sel = n; }; ar.Wheel = Wheel;
+            var ar = Area("r" + i, x + 12, Math.Max(ry, top0), WW - 24, Row, () => Run(n)); ar.Enter = () => { if (Moved_()) sel = n; }; ar.Wheel = Wheel; ar.Right = () => More(f); if (adding && Kept(f)) Tick(x + WW - 46, ry + 17);
         }
         dc.PopAxisAlignedClip(); A = 1; Clicks(x, y, h);
     }
     void Wheel(int d) { float max = GridMode ? Math.Max(0, (found.Count + Cols - 1) / Cols * Cell - (520 - Head - 20)) : Math.Max(0, found.Count * Row - 6 * Row); scr.To = Math.Clamp(scr.To - d / 120f * (GridMode ? Cell : Row), 0, max); Dirty = true; }
-    void Clicks(float x, float y, float h) => Region(new RECT((int)((x - 8) * S), (int)((M - 8) * S), (int)((x + WW + 8) * S), (int)((y + h + 14) * S)));
+    void Clicks(float x, float y, float h) => Around(x, M - 8, WW, y + h - M + 8, 24);
+    protected override void ShadowClick() => Hide();
     int drawn, missing;
     /// <summary>For testing: opens the apps, scrolls to the end and back, and counts icons that weren't ready when they were drawn.</summary>
     public void Drive()

@@ -33,6 +33,7 @@ public static class Tips
         new() { Id = "side", Sym = "\uE90E", Spot = "dock", Head = "The dock can go on the side", Say = "Left or right leaves more room for tall windows.", Do = "Move it", Page = "Desktop & Dock", Used = () => Config.I.DockSide != "Bottom", Fits = () => Config.I.DockOn },
         new() { Id = "sums", Sym = "\uE8EF", Spot = "search", Head = "Do sums in search", Say = "Type something like 18*24 and press Enter to copy the answer.", Act = () => App.Search.Demo("18*24") },
         new() { Id = "lyrics", Sym = "\uE8D6", Head = "Sing along", Say = "The Island at the top can show the words in time with your music.", Do = "Turn on lyrics", Page = "Island", Used = () => Config.I.Lyrics, Fits = () => Config.I.Island },
+        new() { Id = "bigwords", Sym = "\uE8D2", Head = "Lyrics all over your desktop", Say = "Big moving words, in time with your music. Five styles to pick from.", Do = "Pick a style", Page = "Lyrics", Used = () => Config.I.LyricLook != "Off" },
         new() { Id = "dockmenu", Sym = "\uE712", Spot = "dock", Head = "Right-click for more", Say = "Right-click anything in the dock to pin it, close it or open a new window.", Do = null, Fits = () => Config.I.DockOn },
         new() { Id = "ai", Sym = "\uE8BD", Spot = "ai", Head = "Ask an AI from the top bar", Say = "Connect the one you already use. Nothing is sent until you ask something.", Do = "Choose one", Page = "AI", Used = () => Config.I.Ai != "", Fits = () => Config.I.AiButton },
     };

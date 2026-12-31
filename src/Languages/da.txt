@@ -1633,6 +1633,9 @@ Læg i en mappe…
 New folder
 Ny mappe
 
+Run as administrator
+Kør som administrator
+
 Show in File Explorer
 Vis i Stifinder
 
@@ -2808,3 +2811,24 @@ Spørg {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Tilføj appsene fra Windows-proceslinjen
+
+top
+øverste
+
+Hide the menu bar
+Skjul menulinjen
+
+Leave these apps alone
+Lad disse apps være
+
+Add an app
+Tilføj en app
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside rører ikke dens vinduer. Prøv det, hvis en app driller.
+
+Open it first
+Åbn den først

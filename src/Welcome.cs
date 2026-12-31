@@ -81,9 +81,9 @@ public sealed class Welcome : Window
     Func<UIElement>[] Pages => news != null ? news.Select(i => (Func<UIElement>)(() => New(i))).Concat(ask ? new Func<UIElement>[] { Count_ } : Array.Empty<Func<UIElement>>()).ToArray() : Config.I.MenuBar && Config.I.AiButton ? new Func<UIElement>[] { Layout_, Dock_, Extras, Look_, Basics, HowTo, AiChat, Count_, Ready } : new Func<UIElement>[] { Layout_, Dock_, Extras, Look_, Basics, HowTo, Count_, Ready };
     int CountAt => !ask ? -1 : news != null ? Pages.Length - 1 : Pages.Length - 2;
     bool Unanswered => ask && !Config.I.CountAsked;
-    static UIElement New(News.Item i)
+    internal static UIElement New(News.Item i)
     {
-        var s = new StackPanel(); var film = i.Draw(); if (film is FrameworkElement f) f.FlowDirection = FlowDirection.LeftToRight; s.Children.Add(film); var top = Snug(new TextBlock { Text = i.Head, FontSize = 26, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI") }); top.Margin = new Thickness(2, 24, 0, 0); s.Children.Add(top);
+        var s = new StackPanel(); var film = i.Draw(); film.Step?.Invoke(0); if (film is FrameworkElement f) f.FlowDirection = FlowDirection.LeftToRight; s.Children.Add(film); var top = Snug(new TextBlock { Text = i.Head, FontSize = 26, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI") }); top.Margin = new Thickness(2, 24, 0, 0); s.Children.Add(top);
         s.Children.Add(new TextBlock { Text = i.Text, Foreground = W(.7), FontSize = 14.5, LineHeight = 22, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 7, 0, 0) }); return s;
     }
     /// <summary>Comes before everything else, once. There is no way past it without choosing.</summary>

@@ -59,6 +59,11 @@ public static partial class News
     /// <summary>Add a line here for anything worth showing in a new version. A version without any gets the short "small fixes" page.</summary>
     static readonly Item[] All =
     {
+        new("1.3", "Big words on your desktop", "The song you're playing, written big across your wallpaper and behind your windows. Five styles to pick from. Turn it on in Settings, under Lyrics.", Sing),
+        new("1.3", "A lock screen that matches", "A big clock over your wallpaper when you've been away. Windows still asks for your password. Turn it on in Settings, under Lock Screen.", Locked, () => Lock.Can),
+        new("1.3", "Any picture can be an icon", "Right-click an app in the dock, then Change icon. Use a photo, a PNG or the icon of another app. You can always go back.", NewIcon),
+        new("1.3", "Fill your dock in a few clicks", "Right-click Apps in the dock, then Add apps to the dock. Click the ones you want, and click again to take one out.", Picking),
+        new("1.3", "A top bar that gets out of the way", "It can hide until your mouse touches the top of the screen. Choose when in Settings, under Menu Bar.", HideBar),
         new("1.2", "A whole new look in one click", "Setups change the wallpaper, colours, icons, dock and widgets together. Find them in Settings, under Setups, and go back any time.", OneClick),
         new("1.2", "Make every part your own", "Eleven icon styles, eight shapes, and separate styles for the dock, top bar, Island, widgets, clock and font. Settings, then Styles.", Parts),
         new("1.2", "See your wallpapers big", "Click the Flipside logo, then Wallpapers. The ones from your Wallpaper Engine are there too, if you have it.", Browse),
@@ -198,6 +203,17 @@ public static partial class News
     static Stage Tidy()
     {
         var s = new Stage("silk") { Long = 5 }; var l = s.Put(new Connect { Width = 130, Height = 130 }, (Stage.W - 130) / 2, (Stage.H - 130) / 2); s.Step = t => { l.T = Math.Min(t, Connect.Long); l.Opacity = 1 - Stage.In(t, 4.6, .4); }; return s;
+    }
+
+    /// <summary>Films the pages of one version, words and all, as raw pictures of 760 by 460 at 30 a second: Flipside.exe --news film.raw 1.3</summary>
+    public static int Reel(string file, string version)
+    {
+        Stage.Now = true; L.Pick(); using var o = File.Create(file); var px = new byte[760 * 460 * 4]; foreach (var i in All.Where(i => i.Version == version))
+        {
+            var page = (StackPanel)Welcome.New(i); var s = (Stage)page.Children[0]; page.Margin = new Thickness(34, 30, 34, 0); var host = new Border { Child = page, Width = 760, Height = 460, Background = Stage.B(0x15171C) }; System.Windows.Documents.TextElement.SetFontFamily(host, new FontFamily("Segoe UI Variable Text, Segoe UI")); System.Windows.Documents.TextElement.SetForeground(host, Brushes.White);
+            for (int f = 0; f < s.Long * 30; f++) { s.Step(f / 30.0); host.Measure(new Size(760, 460)); host.Arrange(new Rect(0, 0, 760, 460)); host.UpdateLayout(); var b = new RenderTargetBitmap(760, 460, 96, 96, PixelFormats.Pbgra32); b.Render(host); b.CopyPixels(px, 760 * 4, 0); o.Write(px); }
+        }
+        return 0;
     }
 
     /// <summary>Draws every picture into files at a few moments, to check them without opening anything: Flipside.exe --news folder</summary>

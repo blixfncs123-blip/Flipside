@@ -9,7 +9,7 @@ namespace Flipside;
 /// <summary>The AI chat that drops down from the top bar. Conversations are only kept in memory, never saved.</summary>
 public class Chat : Surface
 {
-    const float WW = 430, M = 34, Head = 46, Top = 40; static readonly float MaxH = Math.Min(620, Gpu.Displays.Min(d => d.Mon.H / d.Scale) - Top - 130);
+    const float WW = 430, M = 40, Head = 46, Top = 40; static readonly float MaxH = Math.Min(620, Gpu.Displays.Min(d => d.Mon.H / d.Scale) - Top - 130);
     protected override bool TakesFocus => true;
     class Block { public IDWriteTextLayout L; public float Y, H; public bool Code; public string Raw; public int Id; }
     class Msg { public bool Me, Done; public readonly StringBuilder Text = new(); public string Note; public List<Block> Blocks; public int Laid = -1; public float H; }
@@ -199,7 +199,7 @@ public class Chat : Surface
 
         float p = open.V, x = M, y = M - (1 - p) * 10, h = height.V; A = Math.Clamp(p * 1.4f, 0, 1);
         var g = MakeGlass(x, y, WW, h, 22); g.Blur = 20; g.Corner = 2.3f; g.ShadowS = 24; g.ShadowA = .15f; g.Tint = Theme.Light ? new Color4(.97f, .97f, .98f, .74f) : new Color4(.11f, .12f, .14f, .66f); Add(g); NextLayer();
-        Region(new RECT((int)((x - 6) * S), (int)((M - 6) * S), (int)((x + WW + 6) * S), (int)((M + h + 12) * S)));
+        Around(x, M, WW, h, 24);
 
         // header: which AI, which model, and the small buttons
         float bx = x + WW - 12; void Btn(string id, string sym, Action a, bool on = false) { bx -= 30; if (Hot == id || on) Fill(bx, y + 8, 30, 30, 9, soft); Sym(sym, bx + 15, y + 23, 13.5f, on ? Theme.Blue : fg2); Area(id, bx, y + 6, 30, 34, a); bx -= 2; }

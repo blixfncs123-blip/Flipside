@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 Нова фасцикла
 
+Run as administrator
+Покрени као администратор
+
 Show in File Explorer
 Прикажи у Истраживачу датотека
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Додај апликације са Windows траке задатака
+
+top
+горњи
+
+Hide the menu bar
+Сакриј траку менија
+
+Leave these apps alone
+Не дирај ове апликације
+
+Add an app
+Додај апликацију
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside неће дирати њене прозоре. Пробајте ово ако се нека апликација чудно понаша.
+
+Open it first
+Прво је отворите

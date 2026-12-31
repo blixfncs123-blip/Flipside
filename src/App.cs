@@ -11,7 +11,7 @@ public static class App
 {
     public static int UiThread; public static Dock Dock; public static readonly List<Dock> Docks = new(); public static Preview Preview; public static MenuBar Bar; public static readonly List<MenuBar> Bars = new(); public static Popup Popup; public static ControlCenter Control; public static Search Search; public static Chat Chat; public static Island Island; public static Hint Hint; public static UpdateCard UpdateCard; public static Picker Picker; public static FolderView Folder; public static readonly List<Widget> Widgets = new();
     public static long Frame; public static volatile int Welcoming; // the first-time setup: 1 while it starts up, 2 while choosing, so the dock stays in view
-    public static long OpenedAt; static bool quit; static IntPtr host; static readonly N.WndProc proc = Proc; static bool wasDown, wasEsc;
+    public static long OpenedAt; static bool quit; static IntPtr host; public static IntPtr Host => host; static readonly N.WndProc proc = Proc; static bool wasDown, wasEsc;
     public static bool HideFromCapture => true; public static bool Hold; // Hold: used by the test script to keep panels open
     const string HostClass = "FlipsideHost";
 
@@ -19,6 +19,9 @@ public static class App
     public static int Main(string[] a)
     {
         if (a.Length >= 3 && a[0] == "--guard") return Guard(int.Parse(a[1]), uint.Parse(a[2]), a.Length > 3 ? int.Parse(a[3]) : -1);
+        if (a.Length > 0 && a[0].Length > 1 && a[0][0] is '/' or '-' && char.ToLowerInvariant(a[0][1]) is var sv && (a[0].Length == 2 || a[0][2] == ':') && sv is 's' or 'p' or 'c') { if (sv == 's') return Lock.Run(a); if (sv == 'p') return 0; a = new[] { "settings", "Lock Screen" }; } // Windows runs it like this as a screen saver
+        if (a.Length >= 4 && a[0] == "--lock") return Lock.Picture(a);
+        if (a.Length == 1 && a[0] == "--lock-off") return Lock.Leave(); // the uninstaller asks for this, so the old lock screen comes back
         if (a.Length == 1 && a[0] == "--fetch") return Fetcher.Serve();
         if (a.Length == 3 && a[0] == "--pack") return L.Pack(a[1], a[2]);
         if (a.Length == 2 && a[0] == "--shaders") return Ready.Make(a[1]);
@@ -29,8 +32,10 @@ public static class App
         if (a.Length >= 2 && a[0] == "--stills") return Stills(a);
         if (a.Length >= 2 && a[0] == "--news") return Newsreel(a); if (a.Length >= 2 && a[0] == "--tongue") { Gpu.Init(); if (a.Length > 2) Welcome.Draw(a[1], a[2]); else Welcome.Try(a[1]); return 0; }
         if (a.Length >= 3 && a[0] == "--icons") { Icons.Sheet(a[1], a[2], a.Length > 3 ? a[3] : "Dark", a.Length > 4 ? a[4] : "Glass tiles"); return 0; } // draws the icons of the listed apps into a folder, for testing
+        if (a.Length == 3 && a[0] == "--admin") { File.WriteAllLines(a[2], File.ReadAllLines(a[1]).Select(p => Apps.AsAdmin(p) != null ? "yes" : "no")); return 0; } // which of the listed apps can be run as administrator, for testing
         if (a.Length == 2 && a[0] == "--updated") { Update.Arrive(a[1]); a = Array.Empty<string>(); }
         var running = N.FindWindow(HostClass, null);
+        if (a.Length == 1 && a[0] == "quit" && Lock.Leaving) { int r = running != 0 ? Tell(running, "quit") : 0; for (int i = 0; i < 50 && N.FindWindow(HostClass, null) != 0; i++) Thread.Sleep(100); Lock.Leave(); return r; }
         if (running != 0) return Tell(running, a.Length > 0 ? string.Join(" ", a) : "settings");
         if (a.Length > 0 && a[0] == "quit") return 0;
         if (Win.TooOld) { Tell("Flipside needs Windows 11, or Windows 10 version 2004 or newer. Run Windows Update, then try again."); return 1; }
@@ -43,7 +48,7 @@ public static class App
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] static void Tell(string what) => System.Windows.MessageBox.Show(what, "Flipside");
     static int Stills(string[] a) { Gpu.Init(); foreach (var o in Live.Own) { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(Live.Still(o.id, 1920, 1080, a.Length > 2 ? float.Parse(a[2]) : 0))); using var f = File.Create(Path.Combine(a[1], o.id + ".png")); e.Save(f); } return 0; }
-    static int Newsreel(string[] a) { Gpu.Init(); return News.Save(a[1]); }
+    static int Newsreel(string[] a) { Gpu.Init(); return a.Length > 2 ? News.Reel(a[1], a[2]) : News.Save(a[1]); }
     static void Start()
     {
         Log.Write("---- start"); var sw = Stopwatch.StartNew(); string took = ""; void Took(string n) { took += $"{n} {sw.ElapsedMilliseconds} ms, "; sw.Restart(); } UiThread = Environment.CurrentManagedThreadId; SynchronizationContext.SetSynchronizationContext(null); Lean.Moving();
@@ -56,8 +61,8 @@ public static class App
         Process.Start(new ProcessStartInfo(Environment.ProcessPath, $"--guard {Environment.ProcessId} {state} {WinAnim.Native()}") { UseShellExecute = false, CreateNoWindow = true });
 
         L.Pick(); Popup = new Popup(); Preview = new Preview(); Control = new ControlCenter(); Dock = new Dock(Gpu.Main); Docks.Add(Dock); Bar = new MenuBar(Gpu.Main); Bars.Add(Bar); Search = new Search(); Chat = new Chat(); Island = new Island(); Hint = new Hint(); UpdateCard = new UpdateCard(); Folder = new FolderView(); Picker = new Picker(); Took("panels");
-        Gpu.Main.Start(); Screens(); Sound.Start(); Brightness.Start(); Media.Start(); Radios.Start(); Apps.Start(); Tray.Start(); Online.Start(); Update.Start(); Took("services");
-        WinKey.Start(); WinButtons.Start(); WinAnim.Begin(); SetHotkey(); Live.Apply(); Corners.Apply(); Awake.Start(); Ui.Every(700, Taskbar.Update); Ui.Every(120, Surface.CheckMouse); Ui.Every(250, Arrange); Took("hooks"); Ui.After(120, () => { Took("first look"); Refresh(); Took("settings"); Log.Write($"took {took[..^2]}"); Log.Write("ready"); if (!Config.I.Welcomed) Welcome.Open(); else if (Config.I.WelcomedFor != Version) Welcome.Open(true); }); Lean.Soon(7000); // starting up leaves a lot behind
+        Gpu.Main.Start(); Screens(); Sound.Start(); Brightness.Start(); LaptopScreen.Watch(); Media.Start(); Radios.Start(); Apps.Start(); Tray.Start(); Online.Start(); Update.Start(); Took("services");
+        WinKey.Start(); Snap.Start(); WinButtons.Start(); WinAnim.Begin(); SetHotkey(); Live.Apply(); Corners.Apply(); Awake.Start(); Ui.Every(700, Taskbar.Update); Ui.Every(120, Surface.CheckMouse); Ui.Every(250, Arrange); Took("hooks"); Ui.After(120, () => { Took("first look"); Refresh(); Took("settings"); Log.Write($"took {took[..^2]}"); Log.Write("ready"); if (!Config.I.Welcomed) Welcome.Open(); else if (Config.I.WelcomedFor != Version) Welcome.Open(true); }); Lean.Soon(7000); // starting up leaves a lot behind
         if (Config.I.ShowInScreenshots) Ui.After(900, () => ScreenshotMode(true));
     }
     static int loops, msgs; static readonly int[] woke = new int[4]; // what the loop woke up for: a call from another thread, a window message, its own timers, or because it was drawing
@@ -99,7 +104,7 @@ public static class App
     public static void RedrawAll() { foreach (var s in Surface.All) s.Dirty = true; }
 
     /// <summary>Applies every setting.</summary>
-    public static void Refresh() { L.Pick(); Surface.Refont(); if (Film.On) { Theme.Update(); Icons.Restyle(); RedrawAll(); return; } Theme.Update(); if (Icons.Restyle()) Search.WarmSoon(); SetHotkey(); Screens(); Arrange(); Taskbar.Update(); if (Config.I.TrayIcons) Tray.Start(); WinButtons.Start(); Corners.Apply(); Gadgets.Apply(); ScreenshotMode(Config.I.ShowInScreenshots); Apps.Refresh(); foreach (var k in Docks) k.Settle(); foreach (var w in Widgets) w.Settle(); RedrawAll(); }
+    public static void Refresh() { L.Pick(); Surface.Refont(); if (Film.On) { Theme.Update(); Icons.Restyle(); RedrawAll(); return; } Theme.Update(); if (Icons.Restyle()) Search.WarmSoon(); SetHotkey(); Screens(); Lock.Apply(); Ui.After(1500, Lock.Match); Arrange(); Taskbar.Update(); if (Config.I.TrayIcons) Tray.Start(); WinButtons.Start(); Corners.Apply(); Gadgets.Apply(); ScreenshotMode(Config.I.ShowInScreenshots); Apps.Refresh(); foreach (var k in Docks) k.Settle(); foreach (var w in Widgets) w.Settle(); RedrawAll(); }
 
     /// <summary>Gives every other monitor its own dock and bar, the first time they're wanted.</summary>
     static void Screens()
@@ -109,7 +114,7 @@ public static class App
     }
 
     /// <summary>On the test bench there are no screens to arrange, only widgets to put out.</summary>
-    public static void Bench() { foreach (var id in Config.I.Widgets) if (Widgets.All(w => w.Id != id)) Widgets.Add(new Widget(id)); foreach (var w in Widgets) if (Config.I.Widgets.Contains(w.Id)) w.Show(); else w.Hide(); }
+    public static void Bench() { Singer.Bench(); foreach (var id in Config.I.Widgets) if (Widgets.All(w => w.Id != id)) Widgets.Add(new Widget(id)); foreach (var w in Widgets) if (Config.I.Widgets.Contains(w.Id)) w.Show(); else w.Hide(); }
     static long nextWall;
     static void Arrange()
     {
@@ -118,12 +123,12 @@ public static class App
         foreach (var d in Gpu.Displays)
         {
             bool on = (d.Main || all) && !(d.Main && Welcoming == 1), game = filled.Contains(d); if (game) foreach (var s in new Surface[] { Preview, Popup, Control, Chat, Folder }) if (s.D == d) s.Hide();
-            foreach (var b in Bars) if (b.D == d) { b.Reserve(on && Config.I.MenuBar, game); /* stays reserved in full-screen games so your windows don't jump around */ if (on && !game && Config.I.MenuBar && !b.InTheWay) b.Show(); else if (game) b.HideNow(); else b.Hide(); }
+            foreach (var b in Bars) if (b.D == d) { b.Reserve(on && Config.I.MenuBar && Config.I.BarHide == "Never", game); /* stays reserved in full-screen games so your windows don't jump around */ b.Allowed = on && !game && Config.I.MenuBar && !b.InTheWay; if (b.Allowed && b.Out) b.Show(); else if (game) b.HideNow(); else b.Hide(); }
             foreach (var k in Docks) if (k.D == d) { if (on && !game && Config.I.DockOn) k.Show(); else if (game) k.HideNow(); else k.Hide(); }
-            if (!shotMode) d.Paused = !on || game && !(Search.Visible && Search.D == d);
+            if (!shotMode && !Snap.On) d.Paused = !on || game && !(Search.Visible && Search.D == d);
         }
         foreach (var id in Config.I.Widgets.Concat(Widgets.Select(w => w.Id)).Distinct().ToList()) { bool on = Config.I.Widgets.Contains(id) && Widget.Find(id) != null && !full && Welcoming != 1; var w = Widgets.Find(x => x.Id == id); if (on && w == null) Widgets.Add(w = new Widget(id)); if (on) w.Show(); else if (full) w?.HideNow(); else w?.Hide(); }
-        Gpu.Fps = Lean.Away ? 15 : 30; // as smooth as most moving wallpapers, or the glass looks stuck next to them. While nothing moves, nothing is drawn
+        Singer.Look(filled, Welcoming != 1); Gpu.Fps = Lean.Away ? 15 : 30; // as smooth as most moving wallpapers, or the glass looks stuck next to them. While nothing moves, nothing is drawn
         if (!full && Gpu.Frames > 0 && Environment.TickCount64 > nextWall && !Apps.Covered(new RECT(Gpu.Mon.L + 40, Gpu.Mon.T + 40, Gpu.Mon.R - 40, Gpu.Mon.B - 40))) { nextWall = Environment.TickCount64 + (SettingsWindow.IsOpen ? 60_000 : 900_000); Display.WantWallpaper(); }
         foreach (var s in Surface.All) s.Rest(); Lean.Look();
     }
@@ -188,6 +193,7 @@ public static class App
         {
             case "words": if (arg == "watch") L.Missing = new(); else if (L.Missing != null) lock (L.Missing) File.WriteAllLines(arg, L.Missing); break;
             case "settingspic": SettingsWindow.Shot(arg); break;
+            case "lock": Lock.Now(host); break; case "locktry": Lock.Try(); break;
             case "settings": OpenSettings(arg.Length > 0 ? arg : "Appearance"); break;
             case "search": if (arg.Length > 0) Search.Demo(arg); else Search.Toggle(); break;
             case "apps": Search.Toggle("Apps"); break;
@@ -217,13 +223,14 @@ public static class App
             case "ai": Bar.OpenChat(); break; case "chat": Chat.Test(arg); break;
             case "preview": var it = Apps.Items.Find(x => x.Wins.Count > 0 && x.Name.Contains(arg, StringComparison.OrdinalIgnoreCase)); if (it != null) { Preview.Open(it, Gpu.Mon.L + Gpu.Mon.W / 2); } break;
             case "stats": Surface.Times.Clear(); Gpu.CopyMs = 0; loops = msgs = Ui.Fired = 0; Array.Clear(woke); Busy(); var before = (Gpu.Frames, Gpu.Skipped, Process.GetCurrentProcess().TotalProcessorTime); Ui.After(3000, () => { var t = Process.GetCurrentProcess(); Log.Write($"stats 3s: frames {Gpu.Frames - before.Frames}, skipped {Gpu.Skipped - before.Skipped}, cpu {(t.TotalProcessorTime - before.TotalProcessorTime).TotalMilliseconds / 30:0.0}% of one core, memory {t.WorkingSet64 >> 20} MB, private {t.PrivateMemorySize64 >> 20} MB, managed {GC.GetTotalMemory(false) >> 20} of {GC.GetGCMemoryInfo().TotalCommittedBytes >> 20} MB, loops {loops} (calls {woke[0]}, messages {woke[1]}, timers {woke[2]}, drawing {woke[3]}), messages {msgs}, timers {Ui.Fired}, by thread: {Busy()}, copy {Gpu.CopyMs:0} ms, " + string.Join(", ", Surface.Times.Select(k => $"{k.Key} x{k.Value.n} {k.Value.t:0} ms"))); }); break;
-            case "winshow": WinAnim.Reveal(arg == "on"); break; case "shots": ScreenshotMode(arg == "on"); break; case "ping": Log.Write("ping"); break; case "lost": Gpu.PretendLost = true; break; case "press": if (Apps.Items.Find(v => v.Name == arg) is { } hit) Apps.Click(hit); break; case "panel": Task.Run(() => { try { Log.Write("panel: " + LaptopScreen.Try()); } catch (Exception e) { Log.Write("panel: " + e.Message); } }); break; case "closesettings": SettingsWindow.Shut(); break;
+            case "winshow": WinAnim.Reveal(arg == "on"); break; case "shots": ScreenshotMode(arg == "on"); break; case "snap": Snap.Show(); break; case "ping": Log.Write("ping"); break; case "lost": Gpu.PretendLost = true; break; case "press": if (Apps.Items.Find(v => v.Name == arg) is { } hit) Apps.Click(hit); break; case "panel": Task.Run(() => { try { Log.Write("panel: " + LaptopScreen.Try()); } catch (Exception e) { Log.Write("panel: " + e.Message); } }); break; case "closesettings": SettingsWindow.Shut(); break;
             case "island": if (arg == "volume") Island.ShowVolume(); else if (arg == "brightness") Island.ShowBrightness(.42f); else Island.Look(3000); break;
             case "song": { var v = arg.Split((char)124); Media.Title = v[0]; Media.Artist = v.Length > 1 ? v[1] : ""; Media.Any = v[0].Length > 0; Media.Playing = v.Length > 2; RedrawAll(); break; } // for testing
             case "packed": Log.Write($"packed {Packed.On}, at login {AtLogin}"); break; case "login": AtLogin = arg == "on"; Log.Write("at login " + AtLogin); break;
-            case "lyrics": if (arg is "on" or "off") Lyrics.Switch(arg == "on"); Log.Write($"lyrics {Lyrics.Now} {Lyrics.Lines.Count} lines, at {Media.Where()} line {Lyrics.At(Media.Where().at)}"); break; case "beat": Log.Write($"beat level {Beat.Level:0.00} bass {Beat.Bass:0.00} middle {Beat.Middle:0.00} treble {Beat.Treble:0.00} colour {Media.Tone:X6}"); Beat.Want(); break;
+            case "lyrics": if (arg is "on" or "off") Lyrics.Switch(arg == "on"); else if (arg == "Off" || arg == "Mix" || Verse.Looks.Contains(arg)) Config.I.LyricLook = arg; else if (arg == "always") Singer.Always = true; else if (File.Exists(arg)) Lyrics.Pretend(File.ReadAllText(arg)); Log.Write($"lyrics {Lyrics.Now} {Lyrics.Lines.Count} lines, at {Media.Where()} line {Lyrics.At(Media.Where().at)}"); break; case "beat": Log.Write($"beat level {Beat.Level:0.00} bass {Beat.Bass:0.00} middle {Beat.Middle:0.00} treble {Beat.Treble:0.00} colour {Media.Tone:X6}"); Beat.Want(); break;
             case "awake": if (arg is "on" or "off") Awake.Set(arg == "on"); Log.Write("awake " + Awake.On); break;
             case "timer": if (arg == "stop") Countdown.Stop(); else if (Countdown.Read("timer " + arg) is { } len) Countdown.Start(len); break;
+            case "takepins": Apps.TakePins(); break; case "takeup": if (Apps.Items.Find(x => x.Name == arg) is { } up) Apps.Click(up); break; // the same as clicking it on the dock
             case "widgets": Config.I.Widgets = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList(); Arrange(); break; // for testing, not saved
             case "welcome": if (arg == "state") Log.Write($"welcome {Welcoming} for [{Config.I.WelcomedFor}] this is [{Version}]"); else if (arg == "") Welcome.Open(); else if (arg == "news") Welcome.Open(true); else if (arg.StartsWith("shot ")) Welcome.Shot(arg[5..]); else if (arg.StartsWith("speak ")) Welcome.Speak(arg[6..]); else if (arg == "done") Welcome.Shut(); else Welcome.Turn(int.Parse(arg)); break;
             case "screens": Config.I.AllScreens = arg == "all"; Refresh(); break; // for testing, not saved
@@ -233,7 +240,7 @@ public static class App
             case "shot2": if (Gpu.Displays.Count > 1) Shot(arg, Gpu.Displays[1]); break;
             case "whole": Gpu.Whole = arg == "on"; break;
             case "shot": Shot(arg); break;
-            case "mouse" or "click" or "right": var z = arg.Split(' '); Surface on = z[0] switch { "dock" => Dock, "bar" => Bar, "dock2" => Docks[^1], "bar2" => Bars[^1], "control" => Control, "menu" => Popup, "search" => Search, "chat" => Chat, "island" => Island, "hint" => Hint, "update" => UpdateCard, "picker" => Picker, "widget" => Widgets[0], _ => Preview }; on.Poke(float.Parse(z[1]), z[2][0] == 'b' ? on.H / on.S - float.Parse(z[2][1..]) : float.Parse(z[2]), cmd == "click" ? 1 : cmd == "right" ? 2 : 0); break;
+            case "mouse" or "click" or "right": var z = arg.Split(' '); Surface on = z[0] switch { "dock" => Dock, "bar" => Bar, "dock2" => Docks[^1], "bar2" => Bars[^1], "control" => Control, "menu" => Popup, "search" => Search, "chat" => Chat, "island" => Island, "hint" => Hint, "update" => UpdateCard, "picker" => Picker, "folder" => Folder, "widget" => Widgets[0], _ => Preview }; on.Poke(float.Parse(z[1]), z[2][0] == 'b' ? on.H / on.S - float.Parse(z[2][1..]) : float.Parse(z[2]), cmd == "click" ? 1 : cmd == "right" ? 2 : 0); break;
             case "edit": Widget.Edit(arg == "on"); break;
             case "dragwidget": Widgets[0].PokeDrag(100, 100 + float.Parse(arg), 100); break;
             case "spots": foreach (var w in Widgets) Log.Write($"widget {w.Id} at {w.X},{w.Y} editing {Widget.Editing}"); break;
@@ -275,7 +282,7 @@ public static class App
         Task.Run(() => { try { var e = new PngBitmapEncoder(); e.Frames.Add(BitmapFrame.Create(bmp)); using var f = File.Create(path); e.Save(f); } catch (Exception x) { Log.Write("shot: " + x.Message); } });
     }
 
-    static bool shotMode; static IntPtr shotFor; static bool shotTimer;
+    static bool shotMode; public static bool InScreenshots => shotMode; static IntPtr shotFor; static bool shotTimer;
     /// <summary>
     /// Normally the glass is invisible to screenshots, because it has to look at the screen behind itself.
     /// In this mode it holds a still picture instead, refreshed when you switch windows, so recordings can see it.
@@ -312,6 +319,7 @@ public static class App
         get { if (Packed.On) return Packed.AtLogin; using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue("Flipside") != null; }
         set { if (Packed.On) { Packed.AtLogin = value; return; } using var k = Registry.CurrentUser.CreateSubKey(RunKey); if (value) k.SetValue("Flipside", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("Flipside", false); }
     }
+    public static void LockNow() => Lock.Now(host);
     public static void Quit() { Awake.Set(false); quit = true; N.SetEvent(Gpu.Wake); }
     public static void Restart(string with = "") { try { Cleanup(); N.DestroyWindow(host); Process.Start(new ProcessStartInfo(Environment.ProcessPath, with) { UseShellExecute = true }); } catch (Exception e) { Log.Write("restart: " + e.Message); } quit = true; }
     static bool cleaned;
@@ -319,7 +327,7 @@ public static class App
     {
         if (cleaned) return; cleaned = true;
         try { WinAnim.Stop(); } catch { }
-        try { Live.Stop(); } catch { }
+        try { Live.Stop(); } catch { } try { Rounding.Stop(); } catch { }
         foreach (var b in Bars) try { b.Reserve(false); } catch { }
         try { Tray.Stop(); } catch { }
         try { foreach (var s in Surface.All) s.HideNow(); } catch { }

@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 Нова папка
 
+Run as administrator
+Изпълнявай като администратор
+
 Show in File Explorer
 Покажи във File Explorer
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Добавяне на приложенията от лентата на задачите на Windows
+
+top
+горния
+
+Hide the menu bar
+Скривай лентата с менюта
+
+Leave these apps alone
+Не пипай тези приложения
+
+Add an app
+Добавяне на приложение
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside няма да пипа прозорците му. Опитайте това, ако някое приложение се държи странно.
+
+Open it first
+Първо го отворете

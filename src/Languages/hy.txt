@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 Նոր պանակ
 
+Run as administrator
+Գործարկել որպես ադմինիստրատոր
+
 Show in File Explorer
 Ցույց տալ File Explorer-ում
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Ավելացնել Windows-ի առաջադրանքների գոտու հավելվածները
+
+top
+վերևի
+
+Hide the menu bar
+Թաքցնել մենյուի գոտին
+
+Leave these apps alone
+Ձեռք չտալ այս հավելվածներին
+
+Add an app
+Ավելացնել հավելված
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside-ը ձեռք չի տա դրա պատուհաններին։ Փորձեք սա, եթե հավելվածը լավ չի աշխատում։
+
+Open it first
+Նախ բացեք այն

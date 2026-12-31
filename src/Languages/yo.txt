@@ -1633,6 +1633,9 @@ Fi sínú àpò…
 New folder
 Àpò tuntun
 
+Run as administrator
+Ṣiṣẹ́ gẹ́gẹ́ bí alábòójútó
+
 Show in File Explorer
 Fi hàn ní File Explorer
 
@@ -2808,3 +2811,24 @@ Bi {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Fi àwọn áàpù inú ọ̀pá iṣẹ́ Windows kún un
+
+top
+òkè
+
+Hide the menu bar
+Fi ọ̀pá àkójọ pamọ́
+
+Leave these apps alone
+Má ṣe fọwọ́ kan àwọn áàpù wọ̀nyí
+
+Add an app
+Fi áàpù kan kún un
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside kò ní fọwọ́ kan àwọn fèrèsé rẹ̀. Gbìyànjú èyí tí áàpù kan bá ń ṣe wàhálà.
+
+Open it first
+Kọ́kọ́ ṣí i

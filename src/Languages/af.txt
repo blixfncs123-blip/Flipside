@@ -1633,6 +1633,9 @@ Sit in ’n vouer…
 New folder
 Nuwe vouer
 
+Run as administrator
+Voer uit as administrateur
+
 Show in File Explorer
 Wys in File Explorer
 
@@ -2808,3 +2811,24 @@ Vra {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Voeg die programme van die Windows-taakbalk by
+
+top
+boonste
+
+Hide the menu bar
+Versteek die kieslysbalk
+
+Leave these apps alone
+Laat hierdie programme uit
+
+Add an app
+Voeg 'n program by
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside raak nie aan sy vensters nie. Probeer dit as 'n program vol draadwerk is.
+
+Open it first
+Maak dit eers oop

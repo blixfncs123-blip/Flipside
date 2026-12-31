@@ -1633,6 +1633,9 @@ Jildga solish…
 New folder
 Yangi jild
 
+Run as administrator
+Administrator sifatida ishga tushirish
+
 Show in File Explorer
 File Explorer’da koʻrsatish
 
@@ -2808,3 +2811,24 @@ Soʻrash: {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows vazifalar panelidagi ilovalarni qo‘shish
+
+top
+yuqori
+
+Hide the menu bar
+Menyu panelini yashirish
+
+Leave these apps alone
+Bu ilovalarga tegma
+
+Add an app
+Ilova qoʻshish
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside uning oynalariga tegmaydi. Ilova yaxshi ishlamasa, shuni sinab koʻring.
+
+Open it first
+Avval uni oching

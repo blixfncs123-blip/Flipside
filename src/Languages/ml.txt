@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 പുതിയ ഫോൾഡർ
 
+Run as administrator
+അഡ്മിനിസ്ട്രേറ്ററായി പ്രവർത്തിപ്പിക്കുക
+
 Show in File Explorer
 File Explorer-ൽ കാണിക്കുക
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows ടാസ്ക്ബാറിലെ ആപ്പുകൾ ചേർക്കുക
+
+top
+മുകളിലെ
+
+Hide the menu bar
+മെനു ബാർ മറയ്ക്കുക
+
+Leave these apps alone
+ഈ ആപ്പുകളെ തൊടരുത്
+
+Add an app
+ആപ്പ് ചേർക്കുക
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside ഇതിന്റെ വിൻഡോകളിൽ തൊടില്ല. ഏതെങ്കിലും ആപ്പ് ശരിയായി പ്രവർത്തിക്കുന്നില്ലെങ്കിൽ ഇത് പരീക്ഷിക്കുക.
+
+Open it first
+ആദ്യം അത് തുറക്കുക

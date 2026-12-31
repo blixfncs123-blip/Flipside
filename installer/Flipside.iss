@@ -135,6 +135,15 @@ begin
   end;
 end;
 
+{ Windows gets its own lock screen back before Flipside.exe goes. Copies from before 1.3 don't have one, and would open instead. }
+procedure GiveBackLockScreen;
+var Exe: String; High, Low: Cardinal; Code: Integer;
+begin
+  Exe := ExpandConstant('{app}\Flipside.exe');
+  if GetVersionNumbers(Exe, High, Low) and (High >= $00010003) then
+    Exec(Exe, '--lock-off', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 function HadDesktop: Boolean;
 begin
   Result := Desktop and not WizardIsTaskSelected('desktop');
@@ -185,6 +194,7 @@ begin
       SuppressibleMsgBox(StillOpen, mbError, MB_OK, IDOK);
       Abort;
     end;
+    GiveBackLockScreen;
     if RegQueryStringValue(HKCU, RunKey, '{#RunName}', Was) and (Pos(Lowercase(ExpandConstant('{app}\')), Lowercase(Was)) > 0) then
       RegDeleteValue(HKCU, RunKey, '{#RunName}');
     if SuppressibleMsgBox('Delete your Flipside settings too?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
@@ -193,6 +203,11 @@ begin
       DeleteFile(Folder + '\config.json');
       DeleteFile(Folder + '\flipside.log');
       DeleteFile(Folder + '\ai-keys.dat');
+      DeleteFile(Folder + '\config.json.bad');
+      DeleteFile(Folder + '\lock screen 1.png');
+      DeleteFile(Folder + '\lock screen 2.png');
+      DeleteFile(Folder + '\lock screen before.img');
+      DelTree(Folder + '\Icons', True, True, True);
       RemoveDir(Folder);
     end;
   end;

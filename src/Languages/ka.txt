@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 ახალი საქაღალდე
 
+Run as administrator
+ადმინისტრატორის სახელით გაშვება
+
 Show in File Explorer
 File Explorer-ში ჩვენება
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows-ის ამოცანათა ზოლიდან აპების დამატება
+
+top
+ზედა
+
+Hide the menu bar
+მენიუს ზოლის დამალვა
+
+Leave these apps alone
+ამ აპებს ნუ შეეხები
+
+Add an app
+აპის დამატება
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside მის ფანჯრებს არ შეეხება. სცადეთ, თუ აპი ცუდად მუშაობს.
+
+Open it first
+ჯერ გახსენით

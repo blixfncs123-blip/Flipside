@@ -38,17 +38,19 @@ So far it has only been tested on one gaming PC with an NVIDIA card. On an older
 
 ## What it does
 
-- **Dock** with icons that grow under the mouse, live window previews and drag to reorder. Put it at the bottom, on the left or on the right. Drop one app onto another to make a folder
+- **Dock** with icons that grow under the mouse, live window previews and drag to reorder. Put it at the bottom, on the left or on the right. Drop one app onto another to make a folder, and give any app your own picture as its icon
 - **Setups**: change the wallpaper, colours, icons, dock and widgets together in one click, and save your own
 - **Styles**: eleven icon styles, eight icon shapes, and separate styles for the dock, top bar, Island, widgets, clock and font
 - **The Island**: a small pill at the top that comes out for music, volume, timers and devices that connect, like AirPods. Rest the mouse on it to open it. Lyrics are there too if you turn them on
+- **Desktop lyrics**: the song you're playing, written big across your wallpaper and behind your windows, in five styles. Off until you turn them on
+- **Lock screen**: a big clock over your wallpaper when you've been away. Windows still asks for your password. Off until you turn it on
 - **Desktop widgets**: a glass clock, calendar, PC stats, now playing, focus timer, world clocks, a photo or one you make yourself. They lie on your wallpaper, behind your windows. They stay locked in place until you right-click one and choose **Edit widgets**
 - **Hot corners**: push the mouse into a corner of the screen and hold it there to open search, show the desktop, lock the PC and more. Off until you set one in Settings > Desktop & Dock, where "Show me" teaches you how
-- **Search**: tap the Windows key (or Alt+Space), type, press Enter. Finds apps, settings, files, clipboard history and does web searches. Type "timer 10" to start a timer
+- **Search**: tap the Windows key (or Alt+Space), type, press Enter. Finds apps, settings, files, clipboard history and does web searches. Type "timer 10" to start a timer. If [Everything](https://www.voidtools.com) is running, it finds your files with that
 - **Updates**: Flipside tells you when a new version is out, and one click installs it
 - **AI chat** (optional): ask the Claude app, ChatGPT, Gemini, Muse or a model on your own PC from the top bar. You bring your own account or key
-- **Control centre**: Bluetooth, Wi-Fi, volume, brightness, media, light and dark mode, and **Keep Awake**, a cup you click to stop your PC sleeping
-- **Window buttons** in red, yellow and green on other apps' windows
+- **Control centre**: Bluetooth, Wi-Fi, volume, brightness, media, light and dark mode, and **Keep Awake**, a cup you click to stop your PC sleeping. Press **Edit Controls** to drag the tiles where you want them
+- **Window buttons** in red, yellow and green on other apps' windows, and on Windows 11 you can pick square, slightly round or round corners for all of them
 - **Window animations**: windows grow out of the dock and pour back into it
 - **Live wallpapers**: twenty built in, eight of them move to your music, or loop your own videos. If you have Wallpaper Engine, pick from your library there too
 - **Menus for building tools**: Roblox Studio, Unity, Blender and VS Code get their own menu in the top bar

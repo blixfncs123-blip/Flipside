@@ -56,10 +56,18 @@ public class Dock : Surface
     {
         if (!Visible) return; bool over = on && Inside || App.Preview.Visible && App.Preview.From == this || App.Popup.Visible && App.Popup.Owner == this || App.Folder is { Visible: true } && App.Folder.From == this || dragItem != null;
         bool show = App.Welcoming == 2 && D.Main || Config.I.DockHide switch { "Never" => true, "Always" => over, _ => over || !Apps.Covered(Bounds) };
+        if (Clock.Now < calmTill) show = true;
         if (show) { leaveAt = 0; want = true; } else if (want) { if (leaveAt == 0) leaveAt = Clock.Now + 350; else if (Clock.Now > leaveAt) want = false; }
-        if ((slide.To < .5f) != want) { slide.To = want ? 0 : 1; Dirty = true; }
+        if ((slide.To < .5f) != want)
+        {
+            slide.To = want ? 0 : 1; Dirty = true;
+            if (!over && restless.Flip(Clock.Now)) { calmTill = Clock.Now + 20_000; var f = N.GetForegroundWindow(); Log.Write($"the dock kept coming and going by itself, so it stays for a while. In front: {N.Class(f)} {Path.GetFileName(Apps.Identify(f).exe ?? "")}, full screen {Apps.Fullscreen}, hides {Config.I.DockHide}, screens {Gpu.Displays.Count}"); }
+        }
         if (hot != null && on && Inside && Config.I.Previews && hot.Wins.Count > 0 && !dragging && App.Folder is not { Visible: true } && Clock.Now - hotSince > 420 && (App.Preview.Item != hot || App.Preview.From != this) && !App.Popup.Visible) App.Preview.Open(hot, CenterOf(hot), this);
     }
+    double calmTill; readonly Restless restless = new();
+    /// <summary>Notices when something makes the dock come and go over and over: eight times within ten seconds, without the mouse on it.</summary>
+    public sealed class Restless { readonly Queue<double> times = new(); public bool Flip(double now) { times.Enqueue(now); while (now - times.Peek() > 10_000) times.Dequeue(); if (times.Count < 8) return false; times.Clear(); return true; } }
     readonly Dictionary<AppItem, (float x, float s)> placed = new();
     /// <summary>The middle of an app's icon along the edge: across the screen for a dock at the bottom, down it for one on the side.</summary>
     public int CenterOf(AppItem i) => placed.TryGetValue(i, out var p) ? (Side == 0 ? X : Y) + (int)((p.x + p.s / 2) * S) : Side == 0 ? X + W / 2 : Y + H / 2;
@@ -129,7 +137,7 @@ public class Dock : Surface
             if (it.BounceT >= 0)
             {
                 const float Hop = .62f, Last = .36f; Animating = true; float was = it.BounceT; it.BounceT += idt;
-                if (!it.Settling && (int)(it.BounceT / Hop) > (int)(was / Hop) && (it.Land || it.BounceT > 6)) { it.Settling = true; it.Land = false; it.BounceT %= Hop; } // back on the ground: one small hop to finish
+                if (!it.Settling && (int)(it.BounceT / Hop) > (int)(was / Hop) && (it.Land || it.BounceT > 6 || Config.I.Hop == "Once")) { it.Settling = true; it.Land = false; it.BounceT %= Hop; } // back on the ground: one small hop to finish
                 float p = it.Settling ? Math.Min(1, it.BounceT / Last) : it.BounceT % Hop / Hop; y -= B * (it.Settling ? .15f : .55f) * 4 * p * (1 - p); if (it.Settling && p >= 1) { it.Settling = false; it.BounceT = -1; }
             }
             cur += s + (k < n - 1 ? Gap : 0) * it.Appear; placed[it] = (x, s);
@@ -231,21 +239,23 @@ public class Dock : Surface
         Tips.Did("dockmenu");
         App.Preview.Hide(); var m = new List<MenuItem>();
         if (it.Kind == Kind.Trash) { m.Add(new("Open", () => Apps.Click(it))); m.Add(new("Empty Recycle Bin…", Actions.EmptyTrash) { Off = !Apps.TrashFull }); }
-        else if (it.Kind == Kind.Launcher) m.Add(new("Open", () => Apps.Click(it)));
+        else if (it.Kind == Kind.Launcher) { m.Add(new("Open", () => Apps.Click(it))); m.Add(new("Add apps to the dock…", () => { Ui.After(60, () => App.Search.Adding(D)); })); }
         else if (it.Kind == Kind.Folder) { m.Add(new("Open", () => App.Folder.Open(it, this))); m.Add(new("Rename…", () => FolderView.Rename(it))); m.Add(MenuItem.Line); m.Add(new("Take it apart", () => Apps.TakeApart(it))); m.Add(new("Remove from Dock", () => Apps.Drop(it))); }
         else
         {
             foreach (var h in it.Wins.Take(12)) { var hh = h; m.Add(new(N.Text(h), () => N.Focus(hh)) { Check = h == Apps.Active, Icon = N.IsIconic(h) ? "\uE921" : null }); }
             if (it.Wins.Count > 0) m.Add(MenuItem.Line);
             m.Add(new(it.Wins.Count > 0 ? "New Window" : "Open", () => Apps.Start(it)));
+            if (Apps.AsAdmin(it) != null) m.Add(new("Run as administrator", () => Apps.StartAsAdmin(it)));
             if (Tools.Recent(Tools.Of(it), 5) is { Count: > 0 } newest) { m.Add(MenuItem.Line); m.AddRange(newest); m.Add(MenuItem.Line); }
             if (it.Kind == Kind.App)
             {
                 m.Add(new(it.Pinned ? "Remove from Dock" : "Keep in Dock", () => { it.Pinned = !it.Pinned; if (!it.Pinned && it.Wins.Count == 0) { it.Gone = true; it.Appear.To = 0; } Apps.SavePins(); Dirty = true; }));
                 m.Add(new("Put in a folder…", () => { N.GetCursorPos(out var q); Ui.After(60, () => { var l = Apps.Items.Where(f => f.Kind == Kind.Folder).Select(f => new MenuItem(f.Name, () => Apps.PutIn(it, f))).ToList(); if (l.Count > 0) l.Add(MenuItem.Line); l.Add(new("New folder", () => { if (Apps.PutIn(it, null) is { } made) FolderView.Rename(made); })); App.Popup.Open(this, l, q.X, q.Y, Side == 0); }); }));
+                m.Add(new("Change icon…", () => OwnIcon.Pick(it))); if (OwnIcon.Of(it) != null) m.Add(new("Use its normal icon", () => OwnIcon.Set(it, null)));
                 if (it.Exe != null) m.Add(new("Show in File Explorer", () => N.Open("explorer.exe", $"/select,\"{it.Exe}\"")));
             }
-            if (it.Wins.Count > 0) { m.Add(MenuItem.Line); m.Add(new(it.Wins.Count > 1 ? $"Close {it.Wins.Count} Windows" : "Quit", () => { foreach (var h in it.Wins.ToArray()) N.PostMessage(h, 0x10, 0, 0); })); }
+            if (it.Wins.Count > 0) { m.Add(MenuItem.Line); m.Add(new(it.Wins.Count > 1 ? $"Close {it.Wins.Count} Windows" : "Quit", () => { foreach (var h in it.Wins.ToArray()) N.Close(h); })); }
         }
         m.Add(MenuItem.Line); m.Add(new("Dock Settings…", () => App.OpenSettings("Desktop & Dock")));
         int c = CenterOf(it), gap = (int)(8 * S); if (Side == 0) App.Popup.Open(this, m, c, Bounds.T - gap, true); else App.Popup.Open(this, m, Side == 1 ? Bounds.R + gap : Bounds.L - gap, c, true, null, Side);
@@ -383,7 +393,7 @@ public class Preview : Surface
             if (tex == null) { var ic = Icons.Get(shown?.IconKey, "Default"); if (ic != null) Image(ic, c.W / 2 - 26, Strip + (c.Ht - Strip) / 2 - 26, 52, 52); }
             dc.Transform = old; NextLayer(); var hh = c.H; k++; if (c.Gone) continue; k--;
             Area("w#" + k, x - 4, floor - c.Ht - 8, c.W + 8, c.Ht + 16, () => { Hide(); N.Focus(hh); });
-            Area("c#" + k, x + 4, floor - c.Ht, 17, 24, () => N.PostMessage(hh, 0x10, 0, 0)); Area("m#" + k, x + 21, floor - c.Ht, 17, 24, () => { N.ShowWindowAsync(hh, 6); Hide(); });
+            Area("c#" + k, x + 4, floor - c.Ht, 17, 24, () => N.Close(hh)); Area("m#" + k, x + 21, floor - c.Ht, 17, 24, () => { N.Set(hh, 6); Hide(); });
             at += c.W + G; k++;
         }
         A = 1; for (int i = cards.Count - 1; i >= 0; i--) if (cards[i].Gone && cards[i].In.V < .04f && !Closing) { var c = cards[i]; cards.RemoveAt(i); Ui.Post(() => c.Cap?.Dispose()); }
@@ -402,7 +412,7 @@ public class WinCapture : IDisposable
 
     public static WinCapture For(IntPtr hwnd, Action changed)
     {
-        if (N.IsIconic(hwnd)) return null; // minimised windows have no picture to show
+        if (N.IsIconic(hwnd) || Alone.Has(hwnd)) return null; // minimised windows have no picture to show
         if (Win.Ten) return Ask(hwnd, changed);
         try
         {

@@ -1633,6 +1633,9 @@ Poner en una carpeta…
 New folder
 Nueva carpeta
 
+Run as administrator
+Ejecutar como administrador
+
 Show in File Explorer
 Mostrar en el Explorador
 
@@ -2808,3 +2811,24 @@ Pregunta a {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Añadir las aplicaciones de la barra de tareas de Windows
+
+top
+arriba
+
+Hide the menu bar
+Ocultar la barra de menús
+
+Leave these apps alone
+No tocar estas aplicaciones
+
+Add an app
+Añadir una aplicación
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside no tocará sus ventanas. Prueba esto si una aplicación falla.
+
+Open it first
+Ábrela primero

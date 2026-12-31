@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 نیا فولڈر
 
+Run as administrator
+بطور منتظم چلائیں
+
 Show in File Explorer
 File Explorer میں دکھائیں
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows ٹاسک بار سے ایپس شامل کریں
+
+top
+اوپر
+
+Hide the menu bar
+مینو بار چھپائیں
+
+Leave these apps alone
+ان ایپس کو نہ چھیڑیں
+
+Add an app
+ایپ شامل کریں
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside اس کی ونڈوز کو نہیں چھیڑے گا۔ کوئی ایپ ٹھیک نہ چلے تو یہ آزمائیں۔
+
+Open it first
+پہلے اسے کھولیں

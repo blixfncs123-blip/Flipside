@@ -11,7 +11,7 @@ public static class WinButtons
 {
     sealed class Set
     {
-        public IntPtr Target, Hwnd; public int W, H; public bool CanMin, CanMax, Known, Zoomed, Active, Shown, Dirty = true, Inside, Moved; public uint Dpi; public int Hot = -1, Down = -1, Tries, Real; public long ShowAt, SampleAt, TryAt, CheckAt;
+        public IntPtr Target, Hwnd; public int W, H; public bool CanMin, CanMax, Known, Zoomed, Active, Shown, Dirty = true, Inside, Moved, Pull; public int PullX, PullY; public uint Dpi; public int Hot = -1, Down = -1, Tries, Real; public long ShowAt, SampleAt, TryAt, CheckAt;
         public byte[] Column; public RECT Frame; public int X, Y;
     }
     static readonly Dictionary<IntPtr, Set> sets = new(), byHwnd = new(); static readonly HookProc hook = Event; static readonly N.WndProc proc = Proc;
@@ -31,6 +31,7 @@ public static class WinButtons
     /// <summary>How big things really are on the screen. Older programs are drawn small and then enlarged by Windows, and don't know it.</summary>
     static uint GetDpiForWindow(IntPtr h) => GetDpiForMonitor(N.MonitorFromWindow(h, 2), 0, out uint d, out _) == 0 && d > 0 ? d : OwnDpi(h);
     static POINT Theirs(IntPtr h, int x, int y) { var p = new POINT { X = x, Y = y }; if (OwnDpi(h) != GetDpiForWindow(h)) PhysicalToLogicalPointForPerMonitorDPI(h, ref p); return p; }
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr h, IntPtr after, string cls, string name);
     [DllImport("user32")] static extern bool DestroyWindow(IntPtr h);
     [DllImport("user32")] static extern bool ReleaseCapture();
     [DllImport("user32")] static extern IntPtr GetDC(IntPtr h);
@@ -66,14 +67,26 @@ public static class WinButtons
     static bool Wanted(IntPtr h)
     {
         if (!Apps.IsAppWindow(h) || N.IsIconic(h)) return false;
-        N.GetWindowThreadProcessId(h, out uint pid); if (pid == Environment.ProcessId) return false;
+        N.GetWindowThreadProcessId(h, out uint pid); if (pid == Environment.ProcessId || Alone.Has(h)) return false;
         var mi = new MI { cb = Marshal.SizeOf<MI>() }; GetMonitorInfo(N.MonitorFromWindow(h, 2), ref mi); var f = N.Frame(h);
         bool covers = f.L <= mi.mon.L && f.T <= mi.mon.T && f.R >= mi.mon.R && f.B >= mi.mon.B; return !covers || N.IsZoomed(h) && ((long)N.GetWindowLongPtr(h, -16) & 0xC00000) != 0; // leave full-screen games and videos alone
     }
 
+    static float round = -1; static IntPtr pulled;
+    /// <summary>A busy program may only get round to the drag once the mouse button is up again. It would wait for that for ever, so it's told.</summary>
+    static void LetGo()
+    {
+        if (pulled == 0 || ((N.GetAsyncKeyState(1) | N.GetAsyncKeyState(2)) & 0x8000) != 0) return; var g = new GUI { cb = Marshal.SizeOf<GUI>() };
+        if (GetGUIThreadInfo(N.GetWindowThreadProcessId(pulled, out _), ref g) && (g.flags & 2) != 0) N.PostMessage(pulled, 0x202, 0, 0); else pulled = 0;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct GUI { public int cb, flags; public IntPtr active, focus, capture, menu, move, caret; public RECT r; }
+    [DllImport("user32")] static extern bool GetGUIThreadInfo(uint t, ref GUI g);
+
     static void Sync()
     {
+        LetGo();
         if (!Config.I.WindowButtons) { foreach (var s in sets.Values.ToArray()) Remove(s); return; }
+        if (round != Rounding.Size) { round = Rounding.Size; foreach (var s in sets.Values) s.Dirty = true; }
         long now = Environment.TickCount64; var live = new HashSet<IntPtr>(); var fg = N.GetForegroundWindow(); var order = new List<IntPtr>(); N.EnumWindows((h, _) => { if (order.Count < 24 && Wanted(h)) order.Add(h); return true; }, 0);
         foreach (var h in order)
         {
@@ -92,7 +105,11 @@ public static class WinButtons
     // ---------- finding the original buttons ----------
 
     /// <summary>Asks the window what is under a point, exactly as Windows does whenever the mouse moves.</summary>
-    static int Hit(IntPtr h, int x, int y) { var p = Theirs(h, x, y); return N.SendMessageTimeout(h, 0x84, 0, (IntPtr)(int)(((p.Y & 0xFFFF) << 16) | (p.X & 0xFFFF)), 2, 40, out var r) == 0 ? -1 : (int)r; }
+    static int Hit(IntPtr h, int x, int y)
+    {
+        if (N.Class(h) == "CASCADIA_HOSTING_WINDOW_CLASS" && FindWindowEx(h, 0, "DRAG_BAR_WINDOW_CLASS", null) is var bar && bar != 0 && N.GetWindowRect(bar, out var b) && x >= b.L && x < b.R && y >= b.T && y < b.B) h = bar; // Terminal has a window inside for its title bar, and that's the one to ask
+        var p = Theirs(h, x, y); return N.SendMessageTimeout(h, 0x84, 0, (IntPtr)(int)(((p.Y & 0xFFFF) << 16) | (p.X & 0xFFFF)), 2, 40, out var r) == 0 ? -1 : (int)r;
+    }
     /// <summary>Some programs rearrange their title bar later on. Two quick questions tell whether the buttons are still where they were.</summary>
     static bool Changed(Set s)
     {
@@ -106,10 +123,17 @@ public static class WinButtons
         int y = f.T + (int)(12 * k); for (int i = 4; i < 150 * k; i++) if (Hit(s.Target, f.R - i, y) == 2) { far = i; break; } if (far < 60 * k) return false;
         for (int i = (int)(12 * k); i < 50 * k; i++) if (Hit(s.Target, f.R - (int)(16 * k), f.T + i) != 1) { h = i; break; } return h > 0;
     }
+    /// <summary>A program that runs as administrator doesn't answer questions, but Windows still knows how much room its buttons take up.</summary>
+    static bool Higher(Set s, RECT f, float k)
+    {
+        if (!N.Higher(s.Target) || !DwmGetWindowAttribute5(s.Target, out var cap) || !N.GetWindowRect(s.Target, out var wr) || cap.R - cap.L < 30 * k || cap.B - cap.T < 16 * k) return false;
+        int far = f.R - (wr.L + cap.L) - (s.Zoomed ? 0 : (int)(8 * k)), h = wr.T + cap.B - f.T; if (far < 24 * k || far > 230 * k) return false;
+        long st = (long)N.GetWindowLongPtr(s.Target, -16); s.CanMin = (st & 0x20000) != 0; s.CanMax = (st & 0x10000) != 0; s.Real = 0; s.W = far; s.H = Math.Clamp(h, (int)(24 * k), (int)(64 * k)); s.Dirty = true; return true;
+    }
     static bool Find(Set s)
     {
         var f = Frame(s.Target); float k = s.Dpi / 96f; int far = 0, y = f.T + (int)(14 * k); bool any = false, max = false, min = false;
-        for (int i = 2; i < 220 * k; i += 3) { int q = Hit(s.Target, f.R - i, y); if (q == -1) return false; if (q is 8 or 9 or 20) { far = i; any |= q == 20; max |= q == 9; min |= q == 8; } else if (any && i - far > 12 * k) break; }
+        for (int i = 2; i < 220 * k; i += 3) { int q = Hit(s.Target, f.R - i, y); if (q == -1) return Higher(s, f, k); if (q is 8 or 9 or 20) { far = i; any |= q == 20; max |= q == 9; min |= q == 8; } else if (any && i - far > 12 * k) break; }
         int h = 0; if (any) for (int i = 0; i < 64 * k; i += 2) if (Hit(s.Target, f.R - (int)(16 * k), f.T + i) == 20) h = i + 2;
         s.Real = far; if (any) { if (OwnDpi(s.Target) == s.Dpi && DwmGetWindowAttribute5(s.Target, out var cap) && N.GetWindowRect(s.Target, out var wr) && cap.R > cap.L) { int l = f.R - (wr.L + cap.L) - (s.Zoomed ? 0 : (int)(8 * k)); if (l > far && l < 230 * k) far = l; } }
         else
@@ -136,10 +160,12 @@ public static class WinButtons
     }
     static void Stack(Set s)
     {
-        var above = N.GetWindow(s.Target, 3); if (above == s.Hwnd && s.Shown) return; bool top = Top(s.Target);
+        var above = Above(s.Target); bool next = above == s.Hwnd; if (next && s.Shown) return; bool top = Top(s.Target);
         if (above == 0 || !top && Top(above)) above = 0; else if (above == s.Hwnd) above = 0;
-        N.SetWindowPos(s.Hwnd, above == 0 && top ? N.TOPMOST : above, s.X, s.Y, s.W, s.H, N.SWP_NOACTIVATE | N.SWP_SHOW | (N.GetWindow(s.Target, 3) == s.Hwnd ? N.SWP_NOZORDER : 0)); s.Shown = true;
+        N.SetWindowPos(s.Hwnd, above == 0 && top ? N.TOPMOST : above, s.X, s.Y, s.W, s.H, N.SWP_NOACTIVATE | N.SWP_SHOW | (next ? N.SWP_NOZORDER : 0)); s.Shown = true;
     }
+    /// <summary>The window right above this one. Programs that run as administrator keep hidden helpers there, and Windows won't let anything be placed next to those, so they're passed over.</summary>
+    static IntPtr Above(IntPtr h) { var a = N.GetWindow(h, 3); for (int i = 0; i < 20 && a != 0 && !N.IsWindowVisible(a) && N.Higher(a); i++) a = N.GetWindow(a, 3); return a; }
     static bool Top(IntPtr h) => ((long)N.GetWindowLongPtr(h, -20) & 8) != 0;
     static void Hide(Set s) { if (s.Shown) { N.ShowWindow(s.Hwnd, 0); s.Shown = false; } s.Inside = false; s.Hot = s.Down = -1; }
     static void Remove(Set s) { sets.Remove(s.Target); if (s.Hwnd != 0) { byHwnd.Remove(s.Hwnd); DestroyWindow(s.Hwnd); } }
@@ -170,7 +196,7 @@ public static class WinButtons
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
         {
             float b = s.Column[y * 3], g = s.Column[y * 3 + 1], R = s.Column[y * 3 + 2], a = 1;
-            if (!s.Zoomed) { if (x >= w - 1) a = 0; float rr = Win.Corner * k, ex = x + .5f - (w - rr), ey = rr - y - .5f; if (ex > 0 && ey > 0) a = Math.Min(a, Math.Clamp(rr - .5f - MathF.Sqrt(ex * ex + ey * ey), 0, 1)); }
+            if (!s.Zoomed) { if (x >= w - 1) a = 0; float rr = Rounding.Size * k, ex = x + .5f - (w - rr), ey = rr - y - .5f; if (ex > 0 && ey > 0) a = Math.Min(a, Math.Clamp(rr - .5f - MathF.Sqrt(ex * ex + ey * ey), 0, 1)); }
             for (int i = 0; i < 3; i++)
             {
                 if (plain && i > 0) break; float ox = plain ? w / 2f : cx + i * gap, dx = x + .5f - ox, dy = y + .5f - cy; if (Math.Abs(dx) > r + 1 || Math.Abs(dy) > r + 1) continue;
@@ -204,13 +230,20 @@ public static class WinButtons
         {
             case 0x21: return 3; // never takes the keyboard
             case 0x200:
+                if (s.Pull)
+                {
+                    // Only a real drag is passed on. A quick click used to start one too, and with the button already up again the window stayed stuck to the mouse, as if the program had frozen
+                    if (((long)w & 1) != 0 && Math.Abs(x - s.PullX) < 4 && Math.Abs(y - s.PullY) < 4) return 0; s.Pull = false; ReleaseCapture(); if (((long)w & 1) == 0) return 0;
+                    var q = Theirs(s.Target, s.X + s.PullX, s.Y + s.PullY); N.PostMessage(s.Target, 0xA1, 2, (IntPtr)(int)((q.Y << 16) | (q.X & 0xFFFF))); pulled = s.Target; return 0;
+                }
                 if (!s.Inside) { s.Inside = true; var t = new TRACKMOUSEEVENT { cbSize = Marshal.SizeOf<TRACKMOUSEEVENT>(), dwFlags = 2, hwndTrack = h }; N.TrackMouseEvent(ref t); s.Hot = -2; }
                 int hot = y < 0 || y >= s.H || x < 0 || x >= s.W ? -1 : Pick(s, x); if (hot != s.Hot) { s.Hot = hot; Safe(() => Paint(s)); } return 0;
             case 0x2A3: s.Inside = false; s.Hot = -1; Safe(() => Paint(s)); return 0;
             case 0x201 or 0x203:
-                s.Down = Pick(s, x); if (s.Down < 0) { N.SetForegroundWindow(s.Target); var q = Theirs(s.Target, s.X + x, s.Y + y); N.PostMessage(s.Target, 0xA1, 2, (IntPtr)(int)((q.Y << 16) | (q.X & 0xFFFF))); return 0; } // beside the dots it is still title bar: drag from here
+                s.Down = Pick(s, x); if (s.Down < 0) { N.SetForegroundWindow(s.Target); if (m == 0x203) { if (s.CanMax) N.PostMessage(s.Target, 0x112, N.IsZoomed(s.Target) ? 0xF120 : 0xF030, 0); } else { s.Pull = true; s.PullX = x; s.PullY = y; N.SetCapture(h); } return 0; } // beside the dots it is still title bar: drag from here
                 N.SetCapture(h); Safe(() => Paint(s)); return 0;
             case 0x202:
+                if (s.Pull) { s.Pull = false; ReleaseCapture(); return 0; }
                 int d = s.Down; s.Down = -1; ReleaseCapture(); if (d >= 0 && x >= 0 && x < s.W && y >= 0 && y < s.H && Pick(s, x) == d && Has(s, d)) N.PostMessage(s.Target, 0x112, d == 0 ? 0xF060 : d == 1 ? 0xF020 : N.IsZoomed(s.Target) ? 0xF120 : 0xF030, 0);
                 Safe(() => Paint(s)); return 0;
         }

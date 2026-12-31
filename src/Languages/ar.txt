@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 مجلد جديد
 
+Run as administrator
+تشغيل كمسؤول
+
 Show in File Explorer
 إظهار في مستكشف الملفات
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+إضافة التطبيقات من شريط مهام Windows
+
+top
+العلوي
+
+Hide the menu bar
+إخفاء شريط القوائم
+
+Leave these apps alone
+اترك هذه التطبيقات وشأنها
+
+Add an app
+إضافة تطبيق
+
+Flipside won't touch its windows. Try this if an app acts up.
+لن يلمس Flipside نوافذه. جرّب هذا إذا تصرّف تطبيق ما بشكل غريب.
+
+Open it first
+افتحه أولاً

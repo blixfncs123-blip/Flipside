@@ -1633,6 +1633,9 @@ Vendos në një dosje…
 New folder
 Dosje e re
 
+Run as administrator
+Ekzekuto si administrator
+
 Show in File Explorer
 Shfaq në File Explorer
 
@@ -2808,3 +2811,24 @@ Pyet {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Shto aplikacionet nga shiriti i detyrave i Windows
+
+top
+lart
+
+Hide the menu bar
+Fshih shiritin e menysë
+
+Leave these apps alone
+Mos i prek këto aplikacione
+
+Add an app
+Shto një aplikacion
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside nuk do t'i prekë dritaret e tij. Provoje nëse një aplikacion nuk punon mirë.
+
+Open it first
+Hape më parë

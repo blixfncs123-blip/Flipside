@@ -1633,6 +1633,9 @@ Masukkan ke folder…
 New folder
 Folder baru
 
+Run as administrator
+Jalankan sebagai administrator
+
 Show in File Explorer
 Tampilkan di File Explorer
 
@@ -2808,3 +2811,24 @@ Tanya {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Tambahkan aplikasi dari bilah tugas Windows
+
+top
+atas
+
+Hide the menu bar
+Sembunyikan bilah menu
+
+Leave these apps alone
+Biarkan aplikasi ini
+
+Add an app
+Tambahkan aplikasi
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside tidak akan menyentuh jendelanya. Coba ini jika ada aplikasi yang bermasalah.
+
+Open it first
+Buka dulu aplikasinya

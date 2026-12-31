@@ -64,7 +64,9 @@ public sealed class WinAnim : Surface
     }
     static void Drop(IntPtr h) { if (!kept.Remove(h, out var p)) return; if (me.playing && me.pic == p) me.keepPic = false; else lock (Gpu.Lock) p.Free(); } // one that's moving right now is let go of at the end
 
-    internal static bool Quick(IntPtr h)
+    static bool Quick(IntPtr h) => Real(h) && !Alone.Has(h);
+    /// <summary>A window somebody works in, not a helper or part of Windows itself.</summary>
+    internal static bool Real(IntPtr h)
     {
         if (!N.IsWindowVisible(h)) return false; long st = (long)N.GetWindowLongPtr(h, -16), ex = (long)N.GetWindowLongPtr(h, -20);
         if ((st & 0x40000000) != 0 || (st & 0xC00000) == 0 && (st & 0x40000) == 0 || (ex & 0x08000080) != 0 && (ex & 0x40000) == 0 || N.GetWindow(h, 4) != 0) return false; var c = N.Class(h); return c is not ("Progman" or "WorkerW" or "Shell_TrayWnd" or "FlipsideSurface" or "FlipsideUnder" or "FlipsideWindowButtons" or "Windows.UI.Core.CoreWindow");
@@ -72,7 +74,8 @@ public sealed class WinAnim : Surface
     static bool Here(IntPtr h) => N.MonitorFromWindow(h, 2) == N.MonitorFromPoint(new POINT { X = Gpu.Mon.L + 5, Y = Gpu.Mon.T + 5 }, 2);
     static void Track()
     {
-        var fg = N.GetForegroundWindow(); bool here = fg == 0 || Here(fg) || N.Class(fg) is "Progman" or "WorkerW"; Quiet(Want && here);
+        var fg = N.GetForegroundWindow(); bool here = fg == 0 || Here(fg) || N.Class(fg) is "Progman" or "WorkerW"; Quiet(Want && here && !Alone.Has(fg)); // one that is left alone gets Windows' own animation
+        if (Alone.Has(fg)) { if (cur != 0) { Turned(fg); open.Remove(fg); cur = 0; } return; }
         if (fg == 0 || N.IsIconic(fg) || !Quick(fg) || N.Cloaked(fg)) return; bool isNew = known.Add(fg); if (fg != cur) { Turned(fg); (prev, prevR, prevZ, prevI) = (cur, curR, curZ, curI); switched = Environment.TickCount64; cur = fg; }
         curR = N.Frame(fg); curZ = N.IsZoomed(fg); curI = Apps.Items.Find(i => i.Wins.Contains(fg));
         if (isNew) { since[fg] = Environment.TickCount; if (Want) Arrive(fg, (uint)Environment.TickCount, false); return; } // in front before Windows said it was there
@@ -110,12 +113,12 @@ public sealed class WinAnim : Surface
     public static void Lower(IntPtr h)
     {
         if (Want && N.IsWindowVisible(h) && !N.IsIconic(h) && Quick(h) && Here(h)) { led = (h, Environment.TickCount64); curR = h == cur ? N.Frame(h) : curR; Leave(h, (uint)Environment.TickCount, true, true); }
-        N.ShowWindowAsync(h, 6);
+        N.Set(h, 6);
     }
     /// <summary>Brings a window up from the dock. The move starts before the window is there, or it would flash up empty first.</summary>
     public static void Raise(IntPtr h)
     {
-        if (Want && N.IsIconic(h) && kept.TryGetValue(h, out var p)) { led = (h, Environment.TickCount64); me.Play(h, Apps.Items.Find(i => i.Wins.Contains(h)), p.Box, p, me.Backdrop(h, p.Box, (uint)Environment.TickCount, 0), true, true, p.Zoomed, .40f, true); }
+        if (Want && N.IsIconic(h) && Quick(h) && kept.TryGetValue(h, out var p)) { led = (h, Environment.TickCount64); me.Play(h, Apps.Items.Find(i => i.Wins.Contains(h)), p.Box, p, me.Backdrop(h, p.Box, (uint)Environment.TickCount, 0), true, true, p.Zoomed, .40f, true); }
         else if (Want && N.IsIconic(h) && Quick(h) && Here(h))
         {
             // no picture of it yet: cover the screen as it is, and ask the window for one as soon as it's back
@@ -183,7 +186,7 @@ public sealed class WinAnim : Surface
     }
     void Aim()
     {
-        item ??= Apps.Items.Find(i => i.Wins.Contains(target)) ?? Apps.Items.Find(i => i.BounceT >= 0); float s = Gpu.Scale; side = Config.I.DockOn ? App.Dock.Side : 0; int c = item == null || !Config.I.DockOn ? 0 : App.Dock.CenterOf(item);
+        item ??= Apps.Items.Find(i => i.Wins.Contains(target)) ?? Apps.Items.Find(i => i.BounceT >= 0) ?? Apps.Items.FindAll(i => Environment.TickCount64 - i.Asked < 8000).MaxBy(i => i.Asked); float s = Gpu.Scale; side = Config.I.DockOn ? App.Dock.Side : 0; int c = item == null || !Config.I.DockOn ? 0 : App.Dock.CenterOf(item);
         float b = App.Dock.Size; along = c == 0 ? (side == 0 ? Gpu.Mon.W : Gpu.Mon.H) / 2f : c - (side == 0 ? Gpu.Mon.L : Gpu.Mon.T); deep = (side == 0 ? Gpu.Mon.H : Gpu.Mon.W) - (10 + b * .75f) * s; tw = b * s * .8f;
         (tx, ty) = side switch { 1 => (Gpu.Mon.W - deep, along), 2 => (deep, along), _ => (along, deep) };
     }
@@ -238,7 +241,7 @@ public sealed class WinAnim : Surface
         if (!playing) return true; float S = Gpu.Scale, k = holding ? start : Poured, t = waiting ? 0 : coming ? 1 - k : k;
         float rx = r.L - Gpu.Mon.L, ry = r.T - Gpu.Mon.T;
         if (before != null) { var g = Grow(r); Quad(rtv, before, new Vector4(g.L - Gpu.Mon.L, g.T - Gpu.Mon.T, g.W, g.H), 0, 1, 0, 0, 0); }
-        if (waiting || pic == null) return true; float rad = zoomed ? 0 : Win.Corner * S;
+        if (waiting || pic == null) return true; float rad = zoomed ? 0 : Rounding.Size * S;
         if (genie) { Quad(rtv, pic, new Vector4(rx, ry, r.W, r.H), rad, Smooth(1, .90f, k), 1, Smooth(0, .42f, k), MathF.Pow(Math.Clamp((k - .18f) / .82f, 0, 1), 1.7f)); return true; }
         float e = coming ? 1 - MathF.Pow(1 - t, 3.2f) : 1 - t * t, a = coming ? Math.Clamp(t * 5, 0, 1) : Math.Clamp((1 - t) * 2.2f, 0, 1), w = tw + (r.W - tw) * e, h = tw + (r.H - tw) * e, cx = tx + (rx + r.W / 2f - tx) * e, cy = ty + (ry + r.H / 2f - ty) * e;
         Quad(rtv, pic, new Vector4(cx - w / 2, cy - h / 2, w, h), Math.Max(rad, 14 * S * (1 - e)), a, 0, 0, 0); return true;
@@ -287,7 +290,7 @@ static class Under
         if (Hwnd == 0) Make(); var last = ids.ToArray(); ids.Clear(); var l = new List<(IntPtr h, RECT r)>(); bool full = false;
         N.EnumWindows((h, _) =>
         {
-            if (h == but || !WinAnim.Quick(h) || N.IsIconic(h) || N.Cloaked(h)) return true; var r = N.Frame(h); if (!r.Hits(box)) return true;
+            if (h == but || !WinAnim.Real(h) || N.IsIconic(h) || N.Cloaked(h)) return true; var r = N.Frame(h); if (!r.Hits(box)) return true;
             l.Add((h, r)); full = r.L <= box.L && r.T <= box.T && r.R >= box.R && r.B >= box.B; return !full;
         }, 0);
         if (!full) { var desk = N.FindWindow("Progman", null); if (desk != 0) { N.GetWindowRect(desk, out var r); l.Add((desk, r)); } }

@@ -1633,6 +1633,9 @@ Zet in een map…
 New folder
 Nieuwe map
 
+Run as administrator
+Als administrator uitvoeren
+
 Show in File Explorer
 Toon in Verkenner
 
@@ -2808,3 +2811,24 @@ Vraag {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Voeg de apps van de Windows-taakbalk toe
+
+top
+bovenkant
+
+Hide the menu bar
+Verberg de menubalk
+
+Leave these apps alone
+Laat deze apps met rust
+
+Add an app
+App toevoegen
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside blijft van de vensters af. Probeer dit als een app raar doet.
+
+Open it first
+Open hem eerst

@@ -1633,6 +1633,9 @@ Dať do priečinka…
 New folder
 Nový priečinok
 
+Run as administrator
+Spustiť ako správca
+
 Show in File Explorer
 Zobraziť v Prieskumníkovi
 
@@ -2808,3 +2811,24 @@ Opýtať sa {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Pridať aplikácie z panela úloh Windows
+
+top
+horný
+
+Hide the menu bar
+Skrývať lištu ponúk
+
+Leave these apps alone
+Tieto aplikácie nechať tak
+
+Add an app
+Pridať aplikáciu
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside sa jej okien nedotkne. Skúste to, ak aplikácia blbne.
+
+Open it first
+Najprv ju otvorte

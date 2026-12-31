@@ -1633,6 +1633,9 @@ Faka kwifolda…
 New folder
 Ifolda entsha
 
+Run as administrator
+Qhuba njengomlawuli
+
 Show in File Explorer
 Bonisa kwiFile Explorer
 
@@ -2808,3 +2811,24 @@ Buza {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Yongeza ii-app ezikwibar yemisebenzi yeWindows
+
+top
+phezulu
+
+Hide the menu bar
+Fihla ibha yemenyu
+
+Leave these apps alone
+Sukuzichukumisa ezi app
+
+Add an app
+Yongeza i-app
+
+Flipside won't touch its windows. Try this if an app acts up.
+IFlipside ayizukuzichukumisa iifestile zayo. Zama oku ukuba i-app iyasokolisa.
+
+Open it first
+Yivule kuqala

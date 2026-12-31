@@ -1633,6 +1633,9 @@ Qovluğa qoy…
 New folder
 Yeni qovluq
 
+Run as administrator
+Administrator kimi işə sal
+
 Show in File Explorer
 File Explorer-də göstər
 
@@ -2808,3 +2811,24 @@ Soruş: {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows tapşırıq panelindəki tətbiqləri əlavə et
+
+top
+yuxarı
+
+Hide the menu bar
+Menyu zolağını gizlət
+
+Leave these apps alone
+Bu tətbiqlərə toxunma
+
+Add an app
+Tətbiq əlavə et
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside onun pəncərələrinə toxunmayacaq. Tətbiq düzgün işləmirsə, bunu yoxlayın.
+
+Open it first
+Əvvəlcə onu açın

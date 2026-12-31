@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 새 폴더
 
+Run as administrator
+관리자 권한으로 실행
+
 Show in File Explorer
 파일 탐색기에서 보기
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows 작업 표시줄의 앱 추가
+
+top
+위쪽
+
+Hide the menu bar
+메뉴 막대 숨기기
+
+Leave these apps alone
+이 앱은 건드리지 않기
+
+Add an app
+앱 추가
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside가 이 앱의 창을 건드리지 않습니다. 앱이 이상하게 작동하면 사용해 보세요.
+
+Open it first
+먼저 앱을 여세요

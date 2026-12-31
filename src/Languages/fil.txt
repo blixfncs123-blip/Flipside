@@ -1633,6 +1633,9 @@ Ilagay sa folder…
 New folder
 Bagong folder
 
+Run as administrator
+Patakbuhin bilang administrator
+
 Show in File Explorer
 Ipakita sa File Explorer
 
@@ -2808,3 +2811,24 @@ Tanungin ang {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Idagdag ang mga app mula sa taskbar ng Windows
+
+top
+itaas
+
+Hide the menu bar
+Itago ang menu bar
+
+Leave these apps alone
+Huwag galawin ang mga app na ito
+
+Add an app
+Magdagdag ng app
+
+Flipside won't touch its windows. Try this if an app acts up.
+Hindi gagalawin ng Flipside ang mga window nito. Subukan ito kung may app na hindi gumagana nang maayos.
+
+Open it first
+Buksan muna ito

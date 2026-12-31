@@ -37,7 +37,8 @@ public partial class Widget : Surface
     [DllImport("user32")] static extern IntPtr GetWindow(IntPtr h, uint c); [DllImport("user32")] static extern IntPtr GetTopWindow(IntPtr h);
     static bool Desktop(IntPtr h) => N.Class(h) is "Progman" or "WorkerW" && N.IsWindowVisible(h);
     /// <summary>Goes just above the wallpaper and desktop icons, below everything else. Showing the desktop with Win+D lifts it along.</summary>
-    void Sink(bool always)
+    void Sink(bool always) => Sink(Hwnd, always);
+    public static void Sink(IntPtr Hwnd, bool always)
     {
         IntPtr prev = 0, at = GetTopWindow(0); bool above = false; for (int n = 0; at != 0 && n < 4000; n++, at = GetWindow(at, 2)) { if (at == Hwnd) { above = true; continue; } if (Desktop(at)) break; prev = at; }
         if (at != 0 && (always || !above)) N.SetWindowPos(Hwnd, prev, 0, 0, 0, 0, N.SWP_NOMOVE | N.SWP_NOSIZE | N.SWP_NOACTIVATE);

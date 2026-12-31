@@ -1633,6 +1633,9 @@ Ielikt mapē…
 New folder
 Jauna mape
 
+Run as administrator
+Palaist kā administratoram
+
 Show in File Explorer
 Rādīt failu pārlūkā
 
@@ -2808,3 +2811,24 @@ Jautāt {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Pievienot lietotnes no Windows uzdevumjoslas
+
+top
+augšā
+
+Hide the menu bar
+Slēpt izvēlņu joslu
+
+Leave these apps alone
+Neaiztikt šīs lietotnes
+
+Add an app
+Pievienot lietotni
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside neaiztiks tās logus. Izmēģiniet, ja kāda lietotne niķojas.
+
+Open it first
+Vispirms atveriet to

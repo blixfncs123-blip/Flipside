@@ -1633,6 +1633,9 @@ Poñer nun cartafol…
 New folder
 Novo cartafol
 
+Run as administrator
+Executar como administrador
+
 Show in File Explorer
 Amosar no Explorador de ficheiros
 
@@ -2808,3 +2811,24 @@ Preguntar a {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Engadir as aplicacións da barra de tarefas de Windows
+
+top
+superior
+
+Hide the menu bar
+Agochar a barra de menús
+
+Leave these apps alone
+Non tocar estas aplicacións
+
+Add an app
+Engadir unha aplicación
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside non tocará as súas xanelas. Proba isto se unha aplicación falla.
+
+Open it first
+Ábrea primeiro

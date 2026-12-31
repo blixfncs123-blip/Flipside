@@ -87,7 +87,7 @@ public partial class Island : Surface
         if (how == "Black") { g.Tint = Black(1); g.Bend = 0; g.Fringe = 0; g.Rim = .25f; } else if (how == "Glass") { g.Tint = new Color4(.05f, .055f, .07f, .34f + .16f * Math.Clamp(card.V, 0, 1)); g.Auto = .35f; g.Blur = 9; }
         if (dye >= 0) { var q = Rgb(dye); float lum = q.R * .299f + q.G * .587f + q.B * .114f, dim = Math.Min(1, .40f / Math.Max(.05f, lum)); g.Tint = new Color4(q.R * dim, q.G * dim, q.B * dim, how == "Glass" ? .55f : how == "Black" ? 1 : .88f); g.Auto = 0; } // dark enough for white words
         Add(g); NextLayer();
-        int Px(float v) => (int)(v * S); Region(new RECT(Px(x - 16), 0, Px(x + ww + 16), Px(y + hh + 26 * Math.Clamp(card.V, 0, 1) + 6)));
+        int Px(float v) => (int)(v * S); Region(new RECT(Px(x - 16 - 12 * Math.Clamp(card.V, 0, 1)), 0, Px(x + ww + 16 + 12 * Math.Clamp(card.V, 0, 1)), Px(y + hh + 26 * Math.Clamp(card.V, 0, 1) + 6)));
         if (!Closing) { var back = Area("bg", x, y, ww, hh); back.Right = Menu; back.Wheel = d => { Sound.Set(Sound.Level + Math.Sign(d) * .02f); ShowVolume(); }; }
         Gpu.Dc.PushAxisAlignedClip(new Vortice.RawRectF(x, y, x + ww, y + hh), Vortice.Direct2D1.AntialiasMode.PerPrimitive);
         float a0 = A, cd = Math.Clamp(card.V, 0, 1), ld = Math.Clamp(loud.V, 0, 1); var c = White(.96f); var c2 = White(.60f); float my = y + Small / 2;
@@ -160,6 +160,6 @@ public partial class Island : Surface
     void Words(float x, float y, float w_, float h_, double at, float row, float size, float dt, Spring s, int align) { int i = Lyrics.At(at); if (MathF.Abs(s.V - i) > 4) s.Snap(i); s.To = i; Ease(s, dt); LyricLines(x, y, w_, h_, s.V, i, row, size, align); }
     void Menu()
     {
-        N.GetCursorPos(out var p); var m = new List<MenuItem>(); if (Countdown.On) m.Add(new("Stop the timer", Countdown.Stop)); if (Music) { m.Add(new("Lyrics", () => Lyrics.Switch(!Config.I.Lyrics)) { Check = Config.I.Lyrics }); m.Add(new("Music wallpapers…", () => App.Picker.Open("Music"))); m.Add(MenuItem.Line); } m.Add(new("Hide the Island", () => { Config.I.Island = false; Config.Changed(); })); m.Add(MenuItem.Line); m.Add(new("Island Settings…", () => App.OpenSettings("Island"))); App.Popup.Open(this, m, p.X, p.Y + 8, false);
+        N.GetCursorPos(out var p); var m = new List<MenuItem>(); if (Countdown.On) m.Add(new("Stop the timer", Countdown.Stop)); if (Music) { m.Add(new("Lyrics", () => Lyrics.Switch(!Config.I.Lyrics)) { Check = Config.I.Lyrics }); m.Add(new("Big words on the desktop…", () => App.OpenSettings("Lyrics"))); m.Add(new("Music wallpapers…", () => App.Picker.Open("Music"))); m.Add(MenuItem.Line); } m.Add(new("Hide the Island", () => { Config.I.Island = false; Config.Changed(); })); m.Add(MenuItem.Line); m.Add(new("Island Settings…", () => App.OpenSettings("Island"))); App.Popup.Open(this, m, p.X, p.Y + 8, false);
     }
 }

@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 ಹೊಸ ಫೋಲ್ಡರ್
 
+Run as administrator
+ನಿರ್ವಾಹಕರಾಗಿ ಚಲಾಯಿಸಿ
+
 Show in File Explorer
 File Explorer ನಲ್ಲಿ ತೋರಿಸಿ
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows ಕಾರ್ಯಪಟ್ಟಿಯ ಆ್ಯಪ್‌ಗಳನ್ನು ಸೇರಿಸಿ
+
+top
+ಮೇಲಿನ
+
+Hide the menu bar
+ಮೆನು ಪಟ್ಟಿ ಮರೆಮಾಡಿ
+
+Leave these apps alone
+ಈ ಆ್ಯಪ್‌ಗಳನ್ನು ಮುಟ್ಟಬೇಡಿ
+
+Add an app
+ಆ್ಯಪ್ ಸೇರಿಸಿ
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside ಅದರ ವಿಂಡೋಗಳನ್ನು ಮುಟ್ಟುವುದಿಲ್ಲ. ಯಾವುದಾದರೂ ಆ್ಯಪ್ ಸರಿಯಾಗಿ ಕೆಲಸ ಮಾಡದಿದ್ದರೆ ಇದನ್ನು ಪ್ರಯತ್ನಿಸಿ.
+
+Open it first
+ಮೊದಲು ಅದನ್ನು ತೆರೆಯಿರಿ

@@ -13,7 +13,7 @@ public class MenuItem
 /// <summary>A glass drop-down menu.</summary>
 public class Popup : Surface
 {
-    List<MenuItem> items = new(); readonly Spring open = new(0, 520, 42); bool above; int side; float mw, mh, fromX; const float Pad = 22, Row = 25, BarRoom = MenuBar.BarH;
+    List<MenuItem> items = new(); readonly Spring open = new(0, 520, 42); bool above; int side; float mw, mh, fromX; const float Pad = 30, Row = 25, BarRoom = MenuBar.BarH;
     public Surface Owner; public string Tag;
     public Popup() : base("Flipside Menu", 0, 0, 200, 200) { }
     public void Open(Surface owner, List<MenuItem> m, int x, int y, bool up, string tag = null, int beside = 0)
@@ -54,7 +54,20 @@ public class MenuBar : Surface
     static string Style => Styles.Style("bar"); public override bool UsesBackdrop => Style is "Glass" or "Frosted" or "Pills"; bool wasDark; bool DarkText => Style is "Shade" or "None" ? D.Brightness(X, Y, W, H) > .64f : DarkInk("bar", X, Y, W, H); float leftEnd, rightStart;
     public MenuBar(Display d) : base("Flipside Menu Bar", d.Mon.L, d.Mon.T, d.Mon.W, (int)(BarH * d.Scale), false, d)
     {
-        Apps.Changed += () => Dirty = true; Ui.Every(500, () => { if (ClockText() != clock || DarkText != wasDark) Dirty = true; }); tray.Snap(Config.I.TrayOpen ? 1 : 0);
+        Apps.Changed += () => Dirty = true; Ui.Every(500, () => { if (ClockText() != clock || DarkText != wasDark) Dirty = true; }); tray.Snap(Config.I.TrayOpen ? 1 : 0); Ui.Every(90, Watch);
+    }
+
+    // ---------- out of sight until the mouse is at the top edge ----------
+
+    public bool Allowed, Out = true; long leaveAt, edgeAt;
+    void Watch()
+    {
+        if (Film.On || Config.I.BarHide == "Never") { Out = true; return; }
+        int tall = (int)(BarH * S); var p = Cursor; bool here = p.X >= D.Mon.L && p.X < D.Mon.R && p.Y >= D.Mon.T && p.Y < D.Mon.T + (Out ? tall : 2); if (Out) edgeAt = 0;
+        else if (!here || ((N.GetAsyncKeyState(1) | N.GetAsyncKeyState(2)) & 0x8000) != 0) { edgeAt = 0; here = false; }
+        else { if (edgeAt == 0) edgeAt = Clock.Now; here = Clock.Now - edgeAt > 160; } // passing by, or closing a maximised window up in the corner, doesn't call it
+        bool show = here || App.Popup.Visible && App.Popup.Owner == this || App.Control.Visible && App.Control.D == D || D.Main && (App.Welcoming == 2 || App.Hint is { Visible: true }) || Config.I.BarHide != "Always" && !Apps.Covered(new RECT(D.Mon.L, D.Mon.T, D.Mon.R, D.Mon.T + tall));
+        if (show) { leaveAt = 0; if (!Out) { Out = true; if (Allowed) Show(); } } else if (Out) { if (leaveAt == 0) leaveAt = Clock.Now + 350; else if (Clock.Now > leaveAt) { Out = false; Hide(); } }
     }
     static string ClockText() { var n = Film.On ? Film.Time : DateTime.Now; return L.Day(n) + "  " + n.ToString(Config.I.Clock24 ? Config.I.Seconds ? "HH:mm:ss" : "HH:mm" : Config.I.Seconds ? "h:mm:ss tt" : "h:mm tt"); }
 
@@ -111,6 +124,14 @@ public class MenuBar : Surface
         Ic("media", 32, x => { if (Media.Playing) Bars(x, c); else { Ring(x, 15, 7.4f, c, 1.3f); Sym("\uF5B0", x + .6f, 15, 7.5f, c); } }, () => Pop("media", "media"), Media.Toggle);
         var v = Area("volw", 0, 0, 0, 0); Ic("vol", 34, x => Sym(Sound.Muted || Sound.Level <= .001f ? "\uE74F" : Sound.Level < .34f ? "\uE993" : Sound.Level < .67f ? "\uE994" : "\uE995", x, 15, 15, c), () => Pop("vol", "sound"), () => Sound.Mute(!Sound.Muted));
         hits[^1].Wheel = d => { Tips.Did("volume"); Sound.Set(Sound.Level + Math.Sign(d) * .02f); App.RedrawAll(); };
+        if (Config.I.BatteryIcon && !Film.On && LaptopScreen.Charge is >= 0 and var power)
+        {
+            var say = power + "%"; float sw = Measure(say, 12.4f, 500); Ic("power", sw + 46, x =>
+            {
+                float bx = r + sw + 13, by = 10; bool low = power <= 20 && !LaptopScreen.Charging; var ink = low ? Rgb(0xFF453A) : LaptopScreen.Charging ? Rgb(dark ? 0x1E9E45 : 0x32D74B) : c; Text(say, r + 9, -.2f, sw + 4, BarH - 1, 12.4f, c, 500);
+                Stroke(bx, by, 21, 10.5f, 3.2f, new Color4(c.R, c.G, c.B, .55f), 1.1f); Fill(bx + 22.4f, by + 3.4f, 1.7f, 3.8f, .85f, new Color4(c.R, c.G, c.B, .55f)); Fill(bx + 1.9f, by + 1.9f, MathF.Max(2.2f, 17.2f * power / 100f), 6.7f, 1.7f, ink);
+            }, () => { App.ClosePopovers(); N.Open("ms-settings:batterysaver"); });
+        }
         if (Awake.On) Ic("awake", 32, x => Sym("\uEC32", x, 15, 15, c), () => { App.ClosePopovers(); Awake.Set(false); }); // only there while it's on, a click turns it off
         if (Config.I.TrayIcons)
         {
@@ -155,14 +176,14 @@ public class MenuBar : Surface
                 var own = new List<MenuItem> { new(Update.Now == Update.Step.Ready ? "Update Flipside…" : "About Flipside", () => App.OpenSettings("About")), new("Wallpapers…", () => App.Picker.Open()), new("Setups…", () => { var bar = App.Popup.Owner; if (bar != null) Ui.After(70, () => App.Popup.Open(bar, Setups.List(), bar.X + (int)(8 * bar.S), bar.Y + (int)((BarH + 4) * bar.S), false, "setups")); }), L, new("Settings…", () => App.OpenSettings("Appearance")), new("Report a problem…", () => App.OpenSettings("About")), new("Windows Settings…", () => N.Open("ms-settings:")), new("Task Manager", () => N.Open("taskmgr.exe")), L,
                     new("Sleep", Actions.Sleep), new("Restart…", Actions.Restart), new("Shut Down…", Actions.ShutDown), L, new("Lock Screen", Actions.Lock, "Win+L"), L, new("Quit Flipside", App.Quit) }; More?.Invoke(own); return own;
             case "app":
-                var it = Apps.ActiveApp; return new() { new("New Window", () => { if (it != null) Apps.Start(it); }) { Off = it == null }, L, new("Hide " + Apps.ActiveName, () => { foreach (var q in it?.Wins.ToArray() ?? Array.Empty<IntPtr>()) N.ShowWindowAsync(q, 6); }) { Off = it == null }, new("Show Desktop", Actions.Desktop, "Win+D"), L, new("Quit " + Apps.ActiveName, () => { foreach (var q in it.Wins.ToArray()) N.PostMessage(q, 0x10, 0, 0); }) { Off = it == null } };
+                var it = Apps.ActiveApp; return new() { new("New Window", () => { if (it != null) Apps.Start(it); }) { Off = it == null }, L, new("Hide " + Apps.ActiveName, () => { foreach (var q in it?.Wins.ToArray() ?? Array.Empty<IntPtr>()) N.Set(q, 6); }) { Off = it == null }, new("Show Desktop", Actions.Desktop, "Win+D"), L, new("Quit " + Apps.ActiveName, () => { foreach (var q in it.Wins.ToArray()) N.Close(q); }) { Off = it == null } };
             case "kit": var kit = Tools.Now; return kit == null ? new() : kit.Keys.Select(k => k.say == null ? L : K(k.say, k.key, k.vk)).ToList();
-            case "File": var file = new List<MenuItem> { K("New", "Ctrl+N", 0x11, 0x4E), K("New Tab", "Ctrl+T", 0x11, 0x54), K("Open…", "Ctrl+O", 0x11, 0x4F), L, K("Save", "Ctrl+S", 0x11, 0x53), K("Print…", "Ctrl+P", 0x11, 0x50), L, new("Close Window", () => N.PostMessage(h, 0x10, 0, 0), "Alt+F4") { Off = !win } }; if (Tools.Now is { } t && Tools.Recent(t, 8) is { Count: > 0 } newest) { file.Add(L); file.Add(new(t.What, null) { Off = true }); file.AddRange(newest); } return file;
+            case "File": var file = new List<MenuItem> { K("New", "Ctrl+N", 0x11, 0x4E), K("New Tab", "Ctrl+T", 0x11, 0x54), K("Open…", "Ctrl+O", 0x11, 0x4F), L, K("Save", "Ctrl+S", 0x11, 0x53), K("Print…", "Ctrl+P", 0x11, 0x50), L, new("Close Window", () => N.Close(h), "Alt+F4") { Off = !win } }; if (Tools.Now is { } t && Tools.Recent(t, 8) is { Count: > 0 } newest) { file.Add(L); file.Add(new(t.What, null) { Off = true }); file.AddRange(newest); } return file;
             case "Edit": return new() { K("Undo", "Ctrl+Z", 0x11, 0x5A), K("Redo", "Ctrl+Y", 0x11, 0x59), L, K("Cut", "Ctrl+X", 0x11, 0x58), K("Copy", "Ctrl+C", 0x11, 0x43), K("Paste", "Ctrl+V", 0x11, 0x56), K("Select All", "Ctrl+A", 0x11, 0x41), L, K("Find…", "Ctrl+F", 0x11, 0x46), new("Emoji & Symbols", () => N.Keys(0x5B, 0xBE), "Win+.") };
             case "View": return new() { K("Zoom In", "Ctrl++", 0x11, 0xBB), K("Zoom Out", "Ctrl+-", 0x11, 0xBD), K("Actual Size", "Ctrl+0", 0x11, 0x30), K("Reload", "F5", 0x74), L, K("Full Screen", "F11", 0x7A), new("All Windows", Actions.TaskView, "Win+Tab") };
             case "Go": return new() { K("Back", "Alt+Left", 0x12, 0x25), K("Forward", "Alt+Right", 0x12, 0x27), L, G("Home", "shell:Profile"), G("Desktop", "shell:Desktop"), G("Documents", "shell:Personal"), G("Downloads", "shell:Downloads"), G("Pictures", "shell:My Pictures"), G("This PC", "shell:MyComputerFolder"), L, G("Recycle Bin", "shell:RecycleBinFolder") };
             default:
-                var l = new List<MenuItem> { new("Minimise", () => N.ShowWindowAsync(h, 6), "Win+Down") { Off = !win }, new(N.IsZoomed(h) ? "Restore Size" : "Fill Screen", () => N.ShowWindowAsync(h, N.IsZoomed(h) ? 9 : 3)) { Off = !win }, L, new("Left Half", () => Snap(0x25), "Win+Left") { Off = !win }, new("Right Half", () => Snap(0x27), "Win+Right") { Off = !win } };
+                var l = new List<MenuItem> { new("Minimise", () => N.Set(h, 6), "Win+Down") { Off = !win }, new(N.IsZoomed(h) ? "Restore Size" : "Fill Screen", () => N.Set(h, N.IsZoomed(h) ? 9 : 3)) { Off = !win }, L, new("Left Half", () => Snap(0x25), "Win+Left") { Off = !win }, new("Right Half", () => Snap(0x27), "Win+Right") { Off = !win } };
                 if (Apps.ActiveApp is { Wins.Count: > 0 } a) { l.Add(L); foreach (var q in a.Wins.Take(10)) { var qq = q; l.Add(new(N.Text(q), () => N.Focus(qq)) { Check = q == h }); } }
                 return l;
         }

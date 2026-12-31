@@ -1633,6 +1633,9 @@ In einen Ordner…
 New folder
 Neuer Ordner
 
+Run as administrator
+Als Administrator ausführen
+
 Show in File Explorer
 Im Explorer anzeigen
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Apps aus der Windows-Taskleiste hinzufügen
+
+top
+oben
+
+Hide the menu bar
+Menüleiste ausblenden
+
+Leave these apps alone
+Diese Apps in Ruhe lassen
+
+Add an app
+App hinzufügen
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside rührt ihre Fenster nicht an. Probier das, wenn eine App Probleme macht.
+
+Open it first
+Öffne sie zuerst

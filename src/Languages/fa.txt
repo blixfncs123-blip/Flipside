@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 پوشه جدید
 
+Run as administrator
+اجرا به‌عنوان سرپرست
+
 Show in File Explorer
 نمایش در File Explorer
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+افزودن برنامه‌های نوار وظیفهٔ Windows
+
+top
+بالا
+
+Hide the menu bar
+پنهان کردن نوار منو
+
+Leave these apps alone
+کاری به این برنامه‌ها نداشته باش
+
+Add an app
+افزودن برنامه
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside به پنجره‌هایش دست نمی‌زند. اگر برنامه‌ای درست کار نمی‌کند، این را امتحان کنید.
+
+Open it first
+اول بازش کنید

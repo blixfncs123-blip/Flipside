@@ -128,6 +128,41 @@ public sealed class Display
         return null;
     }
 
+    // ---------- the slower way ----------
+
+    [DllImport("user32")] static extern IntPtr GetDC(IntPtr h); [DllImport("user32")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32")] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, uint op);
+    /// <summary>For testing: 1 pretends that Windows never shares its picture the quick way, 2 that it only ever sends a black one.</summary>
+    static readonly string pretend = Environment.GetEnvironmentVariable("FLIPSIDE_NO_DUPLICATION"); bool told;
+
+    /// <summary>Nothing but black, which is what some graphics drivers hand over instead of the screen.</summary>
+    bool Dark() { var l = lum; if (l == null) return true; for (int i = 0; i < l.Length; i += 4) if ((l[i] | l[i + 1] | l[i + 2]) > 2) return false; return true; }
+    /// <summary>Copies the screen the way old programs do. That works on every PC but takes more effort, so it's only used while the quick way doesn't work, about ten times a second and only where there is glass.
+    /// Goes on for this long, or takes just one picture for 0. False if even this doesn't work, such as on the lock screen.</summary>
+    unsafe bool Slowly(int ms)
+    {
+        int w = Mon.W, h = Mon.H; long end = Environment.TickCount64 + ms, whole = 0; var bi = new BITMAPINFOHEADER { biSize = 40, biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
+        var dc = N.CreateCompatibleDC(0); var bmp = N.CreateDIBSection(dc, ref bi, 0, out var bits, 0, 0); if (bmp == 0) { N.DeleteDC(dc); return false; } var old = N.SelectObject(dc, bmp); ID3D11Texture2D tex = null; var had = new Dictionary<RECT, ulong>();
+        try
+        {
+            do
+            {
+                if (Paused && !OneShot) { if (ms == 0) return true; Thread.Sleep(60); continue; }
+                long t0 = Environment.TickCount64; bool all = t0 - whole > 2000 || OneShot; var parts = all ? new List<RECT> { new(0, 0, w, h) } : Parts(80, 160); bool news = false;
+                foreach (var p in parts)
+                {
+                    var sc = GetDC(0); bool ok = sc != 0 && BitBlt(dc, p.L, p.T, p.W, p.H, sc, p.L + Mon.L, p.T + Mon.T, 0xCC0020); if (sc != 0) ReleaseDC(0, sc); if (!ok) return false;
+                    if (!all) { ulong k = 14695981039346656037; for (int y = p.T; y < p.B; y += 2) { var row = (ulong*)((byte*)bits + ((long)y * w + p.L) * 4); for (int x = 0; x < p.W / 2; x += 2) k = (k ^ row[x]) * 1099511628211; } if (had.TryGetValue(p, out var was) && was == k) continue; if (had.Count > 40) had.Clear(); had[p] = k; }
+                    news = true; lock (Gpu.Lock) { tex ??= Gpu.Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.ShaderResource)); Gpu.Ctx.UpdateSubresource(tex, 0, new Vortice.Mathematics.Box(p.L, p.T, 0, p.R, p.B, 1), (IntPtr)((byte*)bits + ((long)p.T * w + p.L) * 4), (uint)(w * 4), 0); }
+                }
+                if (news) { lock (Gpu.Lock) { Refresh(tex, all); if (all) { whole = lastWhole = t0; ReadLum(); if (Main && wallSoon) { wallSoon = false; Gpu.KeepWallpaper(); } } } if (!all || changedAt >= t0) { Lean.Moving(); Seq++; N.SetEvent(Gpu.Wake); } Gpu.Frames++; OneShot = false; }
+                if (ms > 0) Thread.Sleep(Lean.Away ? 400 : Math.Max(20, 100 - (int)(Environment.TickCount64 - t0)));
+            } while (Environment.TickCount64 < end);
+            return true;
+        }
+        finally { lock (Gpu.Lock) tex?.Dispose(); N.SelectObject(dc, old); N.DeleteObject(bmp); N.DeleteDC(dc); }
+    }
+
     // ---------- live picture ----------
 
     public void Start()
@@ -137,15 +172,21 @@ public sealed class Display
     }
     void Loop()
     {
-        IDXGIOutputDuplication dup = null; long busyAt = 0, keptAt = 0, missed = 0, openedAt = 0, again = 15_000; bool check = false, refused = false; var rects = new RawRect[256]; var moves = new OutduplMoveRect[64]; bool first = true;
+        IDXGIOutputDuplication dup = null; long busyAt = 0, keptAt = 0, missed = 0, openedAt = 0, again = 15_000; bool check = false, refused = false; int fails = 0, blacks = 0, slow = 2000; var rects = new RawRect[256]; var moves = new OutduplMoveRect[64]; bool first = true;
         while (true)
         {
             try
             {
                 if (Main && (Paused || !History)) blindAt = Environment.TickCount64; if (Main && !History) Forget();
                 if (Paused && !OneShot) { Thread.Sleep(60); continue; }
+                if (fails >= 3 || blacks >= 3)
+                {
+                    if (!told) { told = true; Log.Write("Windows doesn't share a usable picture of " + Name + ", so the glass there uses the slower way"); }
+                    if (dup != null) { lock (Gpu.Lock) dup.Dispose(); dup = null; } if (!Slowly(blacks >= 3 ? 300_000 : slow)) Thread.Sleep(600); else slow = Math.Min(slow * 2, 30_000); fails = Math.Min(fails, 2); blacks = Math.Min(blacks, 2); // then see if the quick way works again
+                }
                 if (dup == null)
                 {
+                    if (pretend == "1") throw new Exception("pretending");
                     lock (Gpu.Lock) { using var o5 = Output.QueryInterface<IDXGIOutput5>(); dup = o5.DuplicateOutput1(Gpu.Dev, new[] { Format.B8G8R8A8_UNorm }); }
                     first = true; refused = false; openedAt = Environment.TickCount64;
                 }
@@ -158,9 +199,9 @@ public sealed class Display
                     if (quiet > 4000 && Environment.TickCount64 - openedAt > again && !Lean.Away) { lock (Gpu.Lock) dup.Dispose(); dup = null; check = true; continue; }
                     Thread.Sleep(Lean.Away && quiet > 1500 ? 250 : quiet < 400 ? 5 : quiet < 1500 ? 12 : quiet < 6000 ? 24 : 45); /* the longer the screen has been still, the less often it looks */ continue;
                 }
-                r.CheckError();
+                r.CheckError(); fails = 0; slow = 2000;
                 bool tiny = false; long t0 = busyAt = Environment.TickCount64; bool wall = Main && wallSoon, news = info.LastPresentTime != 0;
-                bool useful = first || OneShot;
+                bool useful = first || OneShot, black = false;
                 if (!useful && news) lock (Gpu.Lock)
                 {
                     useful = info.TotalMetadataBufferSize == 0;
@@ -176,11 +217,11 @@ public sealed class Display
                     lock (Gpu.Lock)
                     {
                         using var tex = res.QueryInterface<ID3D11Texture2D>();
-                        bool keeps = History; if (keeps && news && !tiny) { Remember(tex, t0); keptAt = t0; missed = 0; }
+                        bool keeps = History; black = false; if (keeps && news && !tiny) { Remember(tex, t0); keptAt = t0; missed = 0; }
                         if (useful)
                         {
                             bool all = t0 - lastWhole > 400 || Calm || first || OneShot || wall; Refresh(tex, all);
-                            if (all) { lastWhole = t0; ReadLum(); if (check) { check = false; bool stale = changedAt >= t0; again = stale ? 5000 : Math.Min(again * 2, 300_000); if (stale) Log.Write("the picture behind the glass had stopped, asked for it again"); } if (wall) { wallSoon = false; Gpu.KeepWallpaper(); } }
+                            if (all) { lastWhole = t0; ReadLum(); if (pretend == "2") Array.Clear(lum); black = Dark(); if (check) { check = false; bool stale = changedAt >= t0; again = stale ? 5000 : Math.Min(again * 2, 300_000); if (stale) Log.Write("the picture behind the glass had stopped, asked for it again"); } if (wall) { wallSoon = false; Gpu.KeepWallpaper(); } }
                         }
                         else { behind = true; if (!keeps && !Lean.Away) Gpu.Ctx.CopySubresourceRegion(Desk, 0, 0, 0, 0, tex, 0); }
                     }
@@ -193,13 +234,14 @@ public sealed class Display
                 }
                 else Gpu.Skipped++;
                 lock (Gpu.Lock) { res.Dispose(); dup.ReleaseFrame(); }
+                if (black && !Paused) { if (Slowly(0) && !Dark()) { if (blacks++ == 0) Log.Write("Windows sent a black picture of " + Name + ", took one the slower way"); } else blacks = 0; } else if (useful && lastWhole == t0) blacks = 0;
                 if (!useful) Thread.Sleep(Lean.Away ? 400 : 70); // the next frame still brings everything that changed meanwhile, so nothing is missed
                 if (useful) { int left = 1000 / (Calm ? 10 : Math.Max(5, Gpu.Fps)) - (int)(Environment.TickCount64 - t0); if (left > 0) Thread.Sleep(left); }
             }
             catch (Exception e)
             {
                 // Lost on resolution changes, the lock screen and admin prompts. Just open it again.
-                if (dup != null || !refused) Log.Write((dup != null ? "backdrop restart: " : "backdrop refused: ") + e.Message); refused = dup == null;
+                if (dup != null || !refused) Log.Write((dup != null ? "backdrop restart: " : "backdrop refused: ") + e.Message); refused = dup == null; if (dup == null) fails++;
                 try { lock (Gpu.Lock) dup?.Dispose(); } catch { }
                 dup = null; Thread.Sleep(600);
             }

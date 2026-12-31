@@ -187,7 +187,7 @@ public static class Live
     static void DropWindows() { DropPages(); foreach (var s in screens) { s.Rtv?.Dispose(); s.Sc?.Dispose(); if (s.H != 0) N.DestroyWindow(s.H); } screens.Clear(); ctx?.ClearState(); ctx?.Flush(); }
 
     /// <summary>True when a maximised or full-screen window hides this whole screen, so there is nothing to draw for.</summary>
-    static bool Buried(RECT m)
+    internal static bool Buried(RECT m)
     {
         bool hit = false; var work = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() }; N.GetMonitorInfo(N.MonitorFromPoint(new POINT { X = m.L + 5, Y = m.T + 5 }, 2), ref work); var w = work.rcWork;
         N.EnumWindows((h, _) =>
@@ -196,7 +196,13 @@ public static class Live
             var c = N.Class(h); if (c is "Progman" or "WorkerW" || c.StartsWith("Flipside")) return true; var r = N.Frame(h); if (r.L <= w.L + 2 && r.T <= w.T + 2 && r.R >= w.R - 2 && r.B >= w.B - 2) { hit = true; return false; } return true;
         }, 0); return hit;
     }
-    static bool Saving() { var b = new byte[12]; return GetSystemPowerStatus(b) && b[3] == 1; }
+    static volatile bool busy;
+    /// <summary>Whether somebody is working in an app right now. The desktop, the taskbar and Flipside itself don't count, and for the blink in which nothing is in front it stays as it was.</summary>
+    static bool Using(bool was) => Using(N.GetForegroundWindow(), was);
+    internal static bool Using(IntPtr h, bool was) { if (h == 0) return was; N.GetWindowThreadProcessId(h, out uint pid); return pid != Environment.ProcessId && !N.IsIconic(h) && Apps.IsAppWindow(h); }
+    /// <summary>Another window came to the front, so look now instead of at the next half second.</summary>
+    public static void Front() { if (!Config.I.WallpaperRest || thread == null) return; front = true; kick.Set(); } static volatile bool front;
+    internal static bool Saving() { var b = new byte[12]; return GetSystemPowerStatus(b) && b[3] == 1; }
 
     // ---------- the thread ----------
 
@@ -236,16 +242,16 @@ public static class Live
                 if (lighten) { lighten = false; if (dev != null) { ctx.Flush(); using var d3 = dev.QueryInterface<IDXGIDevice3>(); d3.Trim(); } }
                 if (now == null) { kick.WaitOne(1000); continue; }
                 long t = Environment.TickCount64;
-                if (t > look)
+                if (t > look || front)
                 {
-                    look = t + 500; if (!N.IsWindow(parent) || screens.Any(s => !N.IsWindow(s.H))) { Log.Write("desktop restarted, putting the wallpaper back"); DropWindows(); Thread.Sleep(1500); MakeWindows(film != null); first = true; }
-                    bool save = Saving(); foreach (var s in screens) { bool was = s.Hidden; s.Hidden = save || !Always && Buried(s.R); woke |= was && !s.Hidden; } bool any = screens.Any(s => !s.Hidden); if (music && any && Config.I.WallpaperMotion) Beat.Want(); film?.Run(any && (Config.I.WallpaperMotion && !Lean.Away || shown < 1)); Playing = any;
+                    front = false; look = t + 500; if (!N.IsWindow(parent) || screens.Any(s => !N.IsWindow(s.H))) { Log.Write("desktop restarted, putting the wallpaper back"); DropWindows(); Thread.Sleep(1500); MakeWindows(film != null); first = true; }
+                    bool save = Saving(); foreach (var s in screens) { bool was = s.Hidden; s.Hidden = save || !Always && Buried(s.R); woke |= was && !s.Hidden; } bool any = screens.Any(s => !s.Hidden); if (music && any && Config.I.WallpaperMotion) Beat.Want(); busy = Config.I.WallpaperRest && Using(busy); film?.Run(any && (Config.I.WallpaperMotion && !Lean.Away && !busy || shown < 1)); Playing = any;
                 }
                 if (film?.Failed != null) { Problem = film.Failed; Log.Write("wallpaper video: " + film.Failed); Clear(); if (quietedWE) { quietedWE = false; Steam("play"); } continue; }
                 long n0 = Stopwatch.GetTimestamp(); double dt = Math.Min(.1, (n0 - last) / (double)Stopwatch.Frequency); last = n0;
                 if (!first && screens.All(s => s.Hidden)) { kick.WaitOne(250); continue; }
                 // motion switched off: it glides to a stop, and after that nothing is drawn at all. A video shows its first second, so it doesn't stop on a black picture
-                bool move = Config.I.WallpaperMotion && !Lean.Away; speed = move ? Math.Min(1, speed + dt) : Math.Max(0, speed - dt); if (!move && !first && !woke && turn < 0 && (film != null ? shown >= 1 : speed <= 0)) { kick.WaitOne(500); continue; }
+                bool move = Config.I.WallpaperMotion && !Lean.Away && !busy; speed = move ? Math.Min(1, speed + dt) : Math.Max(0, speed - dt); if (!move && !first && !woke && turn < 0 && (film != null ? shown >= 1 : speed <= 0)) { kick.WaitOne(500); continue; }
                 clock += dt * speed * speed * (3 - 2 * speed); bool fresh = film == null || film.Next(); if (film != null && !film.Ready) { kick.WaitOne(15); continue; }
                 if (fresh || first || woke)
                 {
@@ -306,6 +312,15 @@ public static class Live
         if (sPages == null) sPages = Enumerable.Range(0, 2).Select(_ => { var x = Gpu.Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)w, (uint)h, 1, 1, BindFlags.ShaderResource | BindFlags.RenderTarget)); return (x, Gpu.Dev.CreateRenderTargetView(x), Gpu.Dev.CreateShaderResourceView(x)); }).ToArray();
         Paint(Gpu.Ctx, sPages[0].r, w, h, sVs, Ps(was), sCb, null, null, Fill(At(was), w / (float)h, w, h, null, M(was))); Paint(Gpu.Ctx, sPages[1].r, w, h, sVs, Ps(now), sCb, null, null, Fill(At(now), w / (float)h, w, h, null, M(now)));
         var k = Fill(p < .5f ? 4 * p * p * p : 1 - MathF.Pow(-2 * p + 2, 3) / 2, w / (float)h, w, h, null, false); k.B.W = how; Gpu.Ctx.OMSetRenderTargets(to); Gpu.Ctx.PSSetShaderResource(1, sPages[1].v); Paint(Gpu.Ctx, to, w, h, sVs, Ps("blend_"), sCb, sSm, sPages[0].v, k); Gpu.Ctx.PSSetShaderResource(1, null);
+    }
+
+    static Movie sFilm;
+    /// <summary>The newest picture of a video wallpaper, for the lock screen. False until there is one, or if it can't be played.</summary>
+    public static bool FilmScene(ID3D11RenderTargetView to, int w, int h, string path)
+    {
+        if (sFilm == null) { dev ??= Gpu.Dev; sFilm = new Movie(path); } if (sFilm.Failed != null) return false; sFilm.Next(); if (!sFilm.Ready) return false; if (!scenes.TryGetValue("play", out var ps)) scenes["play"] = ps = Gpu.Dev.CreatePixelShader(Gpu.Shader("play", "ps_5_0", Art));
+        if (sVs == null) { sVs = Gpu.Dev.CreateVertexShader(Gpu.Shader("wallVs", "vs_5_0", Art)); sCb = Gpu.Dev.CreateBuffer((uint)Marshal.SizeOf<CB>(), BindFlags.ConstantBuffer); sSm = Gpu.Dev.CreateSamplerState(new SamplerDescription { Filter = Filter.MinMagMipLinear, AddressU = TextureAddressMode.Clamp, AddressV = TextureAddressMode.Clamp, AddressW = TextureAddressMode.Clamp, MaxLOD = float.MaxValue, MaxAnisotropy = 1 }); }
+        Paint(Gpu.Ctx, to, w, h, sVs, ps, sCb, sSm, sFilm.Srv, Fill(0, w / (float)h, w, h, sFilm, false)); return true;
     }
 
     /// <summary>A still of one of the built-in wallpapers, for the picker.</summary>

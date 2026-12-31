@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 नवीन फोल्डर
 
+Run as administrator
+प्रशासक म्हणून चालवा
+
 Show in File Explorer
 File Explorer मध्ये दाखवा
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows टास्कबारवरील ॲप्स जोडा
+
+top
+वरच्या
+
+Hide the menu bar
+मेनू बार लपवा
+
+Leave these apps alone
+या ॲप्सना हात लावू नका
+
+Add an app
+ॲप जोडा
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside त्याच्या विंडोंना हात लावणार नाही. एखादे ॲप नीट चालत नसेल तर हे वापरून पहा.
+
+Open it first
+आधी ते उघडा

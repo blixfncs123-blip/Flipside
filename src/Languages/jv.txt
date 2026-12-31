@@ -1633,6 +1633,9 @@ Lebokake folder…
 New folder
 Folder anyar
 
+Run as administrator
+Lakokake minangka administrator
+
 Show in File Explorer
 Tuduhake ing File Explorer
 
@@ -2808,3 +2811,24 @@ Takon {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Tambahna aplikasi saka bilah tugas Windows
+
+top
+ndhuwur
+
+Hide the menu bar
+Dhelikake bar menu
+
+Leave these apps alone
+Aja ngowahi aplikasi iki
+
+Add an app
+Tambahna aplikasi
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside ora bakal ndemok jendhelane. Coba iki yen ana aplikasi sing rewel.
+
+Open it first
+Bukaken dhisik

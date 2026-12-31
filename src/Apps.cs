@@ -13,14 +13,14 @@ public enum Kind { App, Files, Launcher, Trash, Folder }
 
 public class AppItem
 {
-    public Kind Kind; public string Key, Name, Exe, Aumid, Launch; public bool Pinned;
+    public Kind Kind; public string Key, Name, Exe, Aumid, Launch, Args, Own /* a picture picked for this one */, Who = "" /* which profile or web app of a browser */; public bool Pinned;
     public List<IntPtr> Wins = new(); public bool Gone;
-    public Spring Appear = new(0, 260, 26), Shift = new(0, 420, 34), Drop = new(0, 420, 34), Press = new(0, 900, 50); public float BounceT = -1; /* Land: come down from this hop, then one small one. Loose: let go away from the dock */ public bool Land, Settling, Loose; public readonly Spring Mark = new(0, 300, 28), Glow = new(0, 260, 28);
+    public Spring Appear = new(0, 260, 26), Shift = new(0, 420, 34), Drop = new(0, 420, 34), Press = new(0, 900, 50); public float BounceT = -1; /* Land: come down from this hop, then one small one. Loose: let go away from the dock */ public bool Land, Settling, Loose; public long Asked = -99999; /* when it was last opened from here */ public void Jump() { Asked = Environment.TickCount64; Land = Settling = false; BounceT = Config.I.Hop == "Never" ? -1 : 0; } public readonly Spring Mark = new(0, 300, 28), Glow = new(0, 260, 28);
     /// <summary>The apps in it, for a folder.</summary>
     public List<AppItem> Inside;
     /// <summary>Every picture it needs, more than one for a folder.</summary>
     public IEnumerable<string> Pictures => Kind == Kind.Folder ? Inside.Take(4).Select(i => i.IconKey) : Kind == Kind.App ? new[] { IconKey } : Array.Empty<string>();
-    public string IconKey => Aumid != null && Apps.Known.TryGetValue(Aumid, out var nm) ? Apps.Resolve(Aumid, nm).icon : Exe != null && File.Exists(Exe) ? Exe : Launch;
+    public string IconKey => OwnIcon.Of(this) ?? Own ?? (Aumid != null && Apps.Known.TryGetValue(Aumid, out var nm) ? Apps.Resolve(Aumid, nm).icon : Exe != null && File.Exists(Exe) ? Exe : Launch);
 }
 
 /// <summary>Keeps the list of open windows, grouped by app.</summary>
@@ -35,7 +35,7 @@ public static class Apps
     public static readonly AppItem Trash = new() { Kind = Kind.Trash, Key = "trash", Name = "Recycle Bin", Pinned = true };
     public static IntPtr Active; public static string ActiveName = "Desktop"; public static AppItem ActiveApp; public static bool TrashFull;
     public static bool Fullscreen, Game; /* Game: and it isn't just a maximised window */ public static event Action Changed;
-    static readonly Dictionary<IntPtr, (string exe, string aumid)> ident = new();
+    static readonly ConcurrentDictionary<IntPtr, (string exe, string aumid)> ident = new(); /* the window buttons ask from a thread of their own */
     static readonly N.WinEventProc hook = OnEvent; static bool queued; static HashSet<IntPtr> seen = new(); static int lastSig;
     static readonly int me = Environment.ProcessId;
 
@@ -59,8 +59,8 @@ public static class Apps
         if (obj != 0 || child != 0) return;
         if (ev == 0x800C && hwnd != Active) return;
         // Windows reports every tooltip and button here; only react to real app windows opening, closing or changing
-        bool mine = seen.Contains(hwnd); if (ev == 0x8001) ident.Remove(hwnd); if (ev == 0x8000 || ev != 3 && !mine && (ev is 0x8001 or 0x8003 or 0x8017 || !IsAppWindow(hwnd))) return;
-        if (queued) return; queued = true; Ui.After(ev == 3 ? 15 : 90, () => { queued = false; Refresh(); });
+        bool mine = seen.Contains(hwnd); if (ev == 0x8001) ident.TryRemove(hwnd, out _); if (ev == 0x8000 || ev != 3 && !mine && (ev is 0x8001 or 0x8003 or 0x8017 || !IsAppWindow(hwnd))) return;
+        if (ev == 3) Live.Front(); if (queued) return; queued = true; Ui.After(ev == 3 ? 15 : 90, () => { queued = false; Refresh(); });
     }
 
     public static void LoadKnown()
@@ -159,7 +159,8 @@ public static class Apps
         var g = typeof(IPropertyStore).GUID; if (N.SHGetPropertyStoreForWindow(h, ref g, out var s) != 0 || s == null) return null;
         try { return Str(s); } finally { Marshal.ReleaseComObject(s); }
     }
-    static string Str(IPropertyStore s) { if (s.GetValue(ref idKey, out var v) != 0) return null; string r = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : null; N.PropVariantClear(ref v); return string.IsNullOrEmpty(r) ? null : r; }
+    static string Str(IPropertyStore s) => Str(s, idKey);
+    static string Str(IPropertyStore s, PROPERTYKEY key) { if (s.GetValue(ref key, out var v) != 0) return null; string r = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : null; N.PropVariantClear(ref v); return string.IsNullOrEmpty(r) ? null : r; }
 
     static string NameOf(string exe, string aumid)
     {
@@ -168,12 +169,28 @@ public static class Apps
         try { var d = FileVersionInfo.GetVersionInfo(exe).FileDescription; if (!string.IsNullOrWhiteSpace(d)) return d.Trim(); } catch { }
         return Path.GetFileNameWithoutExtension(exe);
     }
+    /// <summary>Browsers give each profile and each web app its own id: the browser's, then ".UserData.Profile1" or "._crx_" and more. This is that last part, or nothing for the browser itself.</summary>
+    static string Who(string id) => id == null || id.Contains('!') ? "" : Regex.Match(id, @"\.(UserData\.|_crx_).+$", RegexOptions.IgnoreCase).Value;
+    /// <summary>What such a window says about itself: its name, its picture and how to open it again. Only believed if that starts the same program, or one right beside it.</summary>
+    static (string name, string open, string args, string pic) Self(IntPtr h, string exe)
+    {
+        var g = typeof(IPropertyStore).GUID; if (exe == null || N.SHGetPropertyStoreForWindow(h, ref g, out var s) != 0 || s == null) return default;
+        try
+        {
+            string Get(int pid) { var k = new PROPERTYKEY { fmtid = idKey.fmtid, pid = (uint)pid }; return Str(s, k); } string name = Get(4), pic = Regex.Replace(Get(3) ?? "", @",-?\d+$", ""); var m = Regex.Match(Get(2) ?? "", @"^\s*(?:""([^""]+)""|(\S+))\s*(.*)$");
+            var open = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value; if (!m.Success || !string.Equals(Path.GetDirectoryName(open), Path.GetDirectoryName(exe), StringComparison.OrdinalIgnoreCase) || !open.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(open)) return default;
+            return (string.IsNullOrWhiteSpace(name) || name[0] == '@' ? null : name.Trim(), open, m.Groups[3].Value, pic.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) && File.Exists(pic) ? pic : null);
+        }
+        catch (Exception e) { Log.Write("window's own name: " + e.Message); return default; }
+        finally { Marshal.ReleaseComObject(s); }
+    }
     static string Squash(string s) => s == null ? "" : Regex.Replace(s.ToLowerInvariant(), "[^a-z0-9]", "");
 
     static bool Same(AppItem i, string exe, string id, string name)
     {
         if (i.Kind != Kind.App) return false;
         if (id != null && string.Equals(i.Aumid, id, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!string.Equals(i.Who, Who(id), StringComparison.OrdinalIgnoreCase)) return false;
         if (exe != null && string.Equals(i.Exe, exe, StringComparison.OrdinalIgnoreCase)) return id == null || i.Aumid == null || !id.Contains('!');
         if (!i.Pinned) return false;
         var a = Squash(i.Name); return a.Length > 2 && (a == Squash(name) || exe != null && a == Squash(Path.GetFileNameWithoutExtension(exe)));
@@ -182,7 +199,7 @@ public static class Apps
     public static void Refresh()
     {
         var wins = new List<IntPtr>(); N.EnumWindows((h, _) => { if (IsAppWindow(h)) wins.Add(h); return true; }, 0);
-        seen = new HashSet<IntPtr>(wins); foreach (var i in Items) i.Wins.Clear(); foreach (var i in All) i.Wins.Clear();
+        Rounding.Sync(wins); seen = new HashSet<IntPtr>(wins); foreach (var i in Items) i.Wins.Clear(); foreach (var i in All) i.Wins.Clear();
         foreach (var h in wins)
         {
             var cls = N.Class(h);
@@ -192,7 +209,8 @@ public static class Apps
             if (it == null)
             {
                 if (!Config.I.ShowRunning) { continue; }
-                it = new AppItem { Key = id ?? exe, Name = name, Exe = exe, Aumid = id, Launch = id != null && id.Contains('!') ? @"shell:AppsFolder\" + id : exe };
+                var self = Who(id) != "" ? Self(h, exe) : default;
+                it = new AppItem { Key = id ?? exe, Name = self.name ?? name, Exe = exe, Aumid = id, Who = Who(id), Launch = id != null && id.Contains('!') ? @"shell:AppsFolder\" + id : self.open ?? exe, Args = self.args, Own = self.pic };
                 Items.Add(it);
             }
             it.Exe ??= exe; it.Gone = false; it.Appear.To = 1; it.Wins.Add(h);
@@ -210,7 +228,7 @@ public static class Apps
             else if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "") ActiveName = "File Explorer";
             else if (IsAppWindow(fg)) { var (e, a) = Identify(fg); ActiveName = NameOf(e, a); }
         }
-        if (IsFullscreen(fg)) { Fullscreen = true; Game |= IsGame(fg); }
+        if (IsFullscreen(fg) && !(NoSpace && OnlyMaximised(fg))) { Fullscreen = true; Game |= IsGame(fg); }
         var sig = new HashCode(); sig.Add(Active); sig.Add(ActiveName); foreach (var i in Items) { sig.Add(i.Key); sig.Add(i.Name); sig.Add(i.Gone); sig.Add(i.Appear.Moving); foreach (var h in i.Wins) sig.Add(h); }
         int now = sig.ToHashCode(); if (now != lastSig) { lastSig = now; Changed?.Invoke(); }
     }
@@ -224,13 +242,14 @@ public static class Apps
     }
 
     /// <summary>Some apps draw their own title bar and cover the whole screen when maximised. They look like a game, but they aren't one.</summary>
+    static bool NoSpace => !Config.I.MenuBar || Config.I.BarHide != "Never"; // with no space kept for the bar those really do reach the top, and the bar and dock still have to come when the mouse asks
     static bool OnlyMaximised(IntPtr h) => N.IsZoomed(h) && ((long)N.GetWindowLongPtr(h, -16) & 0x40000) != 0;
     public static bool IsGame(IntPtr h) => IsFullscreen(h) && !OnlyMaximised(h);
 
     /// <summary>Which screens a game or video is covering completely right now. Some apps draw their own title bar and cover the whole screen when maximised: with games on, those don't count.</summary>
     public static HashSet<Display> Filled(bool games = false)
     {
-        var full = new HashSet<Display>(); var fg = N.GetForegroundWindow(); bool Fills(IntPtr w, Display s) => IsFullscreen(w, s) && !(games && OnlyMaximised(w)); foreach (var d in Gpu.Displays) if (Fills(fg, d)) full.Add(d);
+        var full = new HashSet<Display>(); var fg = N.GetForegroundWindow(); bool Fills(IntPtr w, Display s) => IsFullscreen(w, s) && !((games || NoSpace) && OnlyMaximised(w)); foreach (var d in Gpu.Displays) if (Fills(fg, d)) full.Add(d);
         var left = Gpu.Displays.Where(d => !full.Contains(d)).ToList(); if (left.Count == 0) return full;
         // a video can fill one screen while you work on the other, so also look at the top window of each
         N.EnumWindows((h, _) =>
@@ -255,24 +274,88 @@ public static class Apps
         if (i.Kind == Kind.Trash) { N.Open("explorer.exe", "shell:RecycleBinFolder"); return; }
         if (i.Kind == Kind.Launcher) { App.Search.Toggle("Apps"); return; }
         if (i.Wins.Count == 0) { Start(i); return; }
-        if (i.Wins.Contains(Active) && !N.IsIconic(Active)) { WinAnim.Lower(Active); foreach (var h in i.Wins) if (h != Active) N.ShowWindowAsync(h, 6); return; }
+        if (i.Wins.Contains(Active) && !N.IsIconic(Active)) { WinAnim.Lower(Active); foreach (var h in i.Wins) if (h != Active) N.Set(h, 6); return; }
         WinAnim.Raise(i.Wins.FirstOrDefault(h => !N.IsIconic(h), i.Wins[0]));
     }
     public static void Start(AppItem i)
     {
-        i.BounceT = 0; i.Land = i.Settling = false;
+        i.Jump();
         if (i.Kind == Kind.Files) N.Open("explorer.exe");
-        else if (i.Launch != null) N.Open(i.Launch); else if (i.Exe != null) N.Open(i.Exe);
+        else if (i.Launch != null) N.Open(i.Launch, i.Args); else if (i.Exe != null) N.Open(i.Exe);
+    }
+    /// <summary>The same as Start, but as administrator. It only hops once Windows has been told yes.</summary>
+    public static void StartAsAdmin(AppItem i) { if (AsAdmin(i) is { } open) N.OpenAsAdmin(open, App.Host, ok => { if (!ok) return; i.Jump(); App.RedrawAll(); }); }
+    /// <summary>What to open to start this app as administrator, or null if Windows can't do that with it.</summary>
+    public static string AsAdmin(AppItem i) => i.Kind == Kind.App && string.IsNullOrEmpty(i.Args) ? AsAdmin(i.Launch ?? i.Exe) : null;
+    const string Store = @"shell:AppsFolder\"; static PROPERTYKEY hostKey = new() { fmtid = idKey.fmtid, pid = 14 };
+    public static string AsAdmin(string open)
+    {
+        if (string.IsNullOrEmpty(open)) return null; if (open.StartsWith(Store, StringComparison.OrdinalIgnoreCase)) return open.Contains('!') && Desktop(open) ? open : null;
+        if (!open.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return Program(open) ? open : null; if (!File.Exists(open)) return null;
+        var (exe, id) = ReadLink(open); return exe != null ? Program(exe) ? open : null : id?.Contains('!') == true ? AsAdmin(Store + id) : null; // the shortcut itself, so its arguments and folder still count
+    }
+    /// <summary>A program, and not a folder, a document, a link to a website or Flipside itself.</summary>
+    static bool Program(string f) => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".com" or ".bat" or ".cmd" or ".msc" && File.Exists(f) && !Path.GetFileName(f).Equals("Flipside.exe", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Some apps from the Store are ordinary programs inside, like Terminal. The others, like Calculator, live in a closed box that can't be opened as administrator.</summary>
+    static bool Desktop(string app)
+    {
+        var g = typeof(IPropertyStore).GUID; if (N.SHGetPropertyStoreFromParsingName(app, 0, 0, ref g, out var s) != 0 || s == null) return false;
+        try { if (s.GetValue(ref hostKey, out var v) != 0) return false; bool ok = v.vt == 19 && (int)v.p != 1; N.PropVariantClear(ref v); return ok; } finally { Marshal.ReleaseComObject(s); }
     }
     public static void SavePins()
     {
         Config.I.Pins = Items.Where(i => i.Kind is Kind.App or Kind.Folder && i.Pinned).Select(ToPin).ToList(); Config.Save();
     }
-    static Pin ToPin(AppItem i) => new() { Name = i.Name, Exe = i.Exe, Aumid = i.Aumid, Launch = i.Launch, Items = i.Inside?.Select(ToPin).ToList() };
+    static Pin ToPin(AppItem i) => new() { Name = i.Name, Exe = i.Exe, Aumid = i.Aumid, Launch = i.Launch, Args = i.Args, Own = i.Own, Items = i.Inside?.Select(ToPin).ToList() };
     static AppItem FromPin(Pin p)
     {
         if (Opener(p.Exe) is { } real && real != p.Exe) { if (p.Launch == null || p.Launch == p.Exe) p.Launch = real; p.Exe = real; p.Name = "Steam"; } // kept in the dock before 1.2.2
-        var it = p.Items != null ? new AppItem { Kind = Kind.Folder, Key = "folder:" + Guid.NewGuid().ToString("N"), Name = p.Name ?? "Folder", Inside = p.Items.Select(FromPin).ToList(), Pinned = true } : new AppItem { Key = p.Aumid ?? p.Exe ?? p.Launch, Name = p.Name, Exe = p.Exe, Aumid = p.Aumid, Launch = p.Launch, Pinned = true }; it.Appear.Snap(1); return it;
+        var it = p.Items != null ? new AppItem { Kind = Kind.Folder, Key = "folder:" + Guid.NewGuid().ToString("N"), Name = p.Name ?? "Folder", Inside = p.Items.Select(FromPin).ToList(), Pinned = true } : new AppItem { Key = p.Aumid ?? p.Exe ?? p.Launch, Name = p.Name, Exe = p.Exe, Aumid = p.Aumid, Launch = p.Launch, Args = p.Args, Own = p.Own != null && File.Exists(p.Own) ? p.Own : null, Who = Who(p.Aumid), Pinned = true }; if (p.Items == null) Look(it); it.Appear.Snap(1); return it;
+    }
+
+    /// <summary>A shortcut can have a picture somebody chose, and say which profile of a browser it opens. Read again at every start, so a new picture shows up here too.</summary>
+    static void Look(AppItem i)
+    {
+        if (i.Launch?.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) != true || !File.Exists(i.Launch)) return;
+        try
+        {
+            var o = new ShellLink(); ((IPersistFile)o).Load(i.Launch, 0); var s = new StringBuilder(1024); ((IShellLinkW)o).GetIconLocation(s, 1024, out int n); var a = new StringBuilder(2048); ((IShellLinkW)o).GetArguments(a, 2048); Marshal.ReleaseComObject(o);
+            if (i.Who == "" && Regex.Match(a.ToString(), @"--profile-directory=(?:""([^""]+)""|(\S+))") is { Success: true } m) { var who = Regex.Replace(m.Groups[1].Value + m.Groups[2].Value, "[^A-Za-z0-9]", ""); if (who != "Default") i.Who = ".UserData." + who; }
+            var pic = Environment.ExpandEnvironmentVariables(s.ToString()); if (pic.Length == 0 || !File.Exists(pic)) return; string at = Path.GetDirectoryName(pic), home = i.Exe == null ? null : Path.GetDirectoryName(i.Exe);
+            bool usual = i.Exe != null && pic.Equals(i.Exe, StringComparison.OrdinalIgnoreCase) ? n == 0 : home != null && ((at + "\\").StartsWith(home + "\\", StringComparison.OrdinalIgnoreCase) || (home + "\\").StartsWith(at + "\\", StringComparison.OrdinalIgnoreCase)) || at.Contains(@"\Windows\Installer", StringComparison.OrdinalIgnoreCase);
+            if (!usual || i.Who != "") i.Own = i.Launch; // the ones programs come with are left to the way that finds the sharpest
+        }
+        catch (Exception e) { Log.Write("shortcut " + i.Launch + ": " + e.Message); }
+    }
+    /// <summary>Puts everything that is pinned to the Windows taskbar on the dock, except what's there already. Says how many that were.</summary>
+    public static int TakePins()
+    {
+        int n = 0; foreach (var p in SeedPins()) if (Put(p)) n++;
+        if (n > 0) { SavePins(); Refresh(); Changed?.Invoke(); } Log.Write($"taskbar apps: {n} added"); return n;
+    }
+    static AppItem Find(AppItem it)
+    {
+            bool Is(AppItem i) => i.Kind == Kind.App && (it.Aumid != null && string.Equals(i.Aumid, it.Aumid, StringComparison.OrdinalIgnoreCase) || it.Exe != null && string.Equals(i.Exe, it.Exe, StringComparison.OrdinalIgnoreCase) && string.Equals(i.Who, it.Who, StringComparison.OrdinalIgnoreCase) || it.Launch != null && string.Equals(i.Launch, it.Launch, StringComparison.OrdinalIgnoreCase));
+            return All.FirstOrDefault(Is);
+    }
+    /// <summary>Keeps an app in the dock, unless it's there already.</summary>
+    static bool Put(Pin p)
+    {
+        var it = FromPin(p); if (Find(it) is { } had) { if (had.Pinned) return false; had.Pinned = true; had.Gone = false; had.Appear.To = 1; had.Launch = it.Launch ?? had.Launch; had.Args = it.Args; had.Own ??= it.Own; return true; }
+        it.Appear.Snap(0); it.Appear.To = 1; Items.Insert(Items.FindLastIndex(i => i.Pinned && i.Kind != Kind.Trash) + 1, it); return true;
+    }
+    static Pin PinOf(string id, string name)
+    {
+        var open = Resolve(id, name).open; if (!open.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return new Pin { Name = name, Launch = open, Aumid = id.StartsWith("steam:") || open.EndsWith(".url", StringComparison.OrdinalIgnoreCase) ? null : id };
+        var (exe, own) = ReadLink(open); return new Pin { Name = name, Launch = open, Exe = exe, Aumid = own };
+    }
+    /// <summary>An app from the list of all apps: whether it's kept in the dock, and putting it there or taking it away.</summary>
+    public static bool Kept(string id, string name) => Find(FromPin(PinOf(id, name)))?.Pinned == true;
+    public static void Keep(string id, string name, bool on)
+    {
+        var p = PinOf(id, name); if (on) { if (!Put(p)) return; }
+        else { if (Find(FromPin(p)) is not { } it) return; if (Items.FirstOrDefault(f => f.Inside?.Contains(it) == true) is { } f) { f.Inside.Remove(it); if (f.Inside.Count == 0) Items.Remove(f); } else { it.Pinned = false; if (it.Wins.Count == 0) { it.Gone = true; it.Appear.To = 0; } } }
+        SavePins(); Refresh(); Changed?.Invoke(); App.RedrawAll();
     }
 
     // ---------- folders ----------
@@ -399,7 +482,7 @@ public static partial class Icons
     }
     internal static byte[] Load(string path)
     {
-        if (path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)) return Photo(path);
+        if (OwnIcon.Mine(path)) return OwnIcon.Load(path); if (path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)) return Photo(path);
         var g = typeof(IShellItemImageFactory).GUID; N.SHCreateItemFromParsingName(path, 0, ref g, out var f);
         try { if (f.GetImage(new SIZE { W = 256, H = 256 }, 0x4, out var hb) != 0) return null; try { return Bits(hb, 256); } finally { N.DeleteObject(hb); } }
         finally { Marshal.ReleaseComObject(f); }

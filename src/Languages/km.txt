@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 ថតថ្មី
 
+Run as administrator
+ដំណើរការជាអ្នកគ្រប់គ្រង
+
 Show in File Explorer
 បង្ហាញក្នុង File Explorer
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+បន្ថែមកម្មវិធីពីរបារភារកិច្ច Windows
+
+top
+លើ
+
+Hide the menu bar
+លាក់របារម៉ឺនុយ
+
+Leave these apps alone
+កុំប៉ះកម្មវិធីទាំងនេះ
+
+Add an app
+បន្ថែមកម្មវិធី
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside នឹងមិនប៉ះបង្អួចរបស់វាទេ។ សាកល្បងវា បើកម្មវិធីណាមួយមានបញ្ហា។
+
+Open it first
+បើកវាជាមុនសិន

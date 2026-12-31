@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 Νέος φάκελος
 
+Run as administrator
+Εκτέλεση ως διαχειριστής
+
 Show in File Explorer
 Εμφάνιση στην Εξερεύνηση αρχείων
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Προσθήκη των εφαρμογών από τη γραμμή εργασιών των Windows
+
+top
+πάνω
+
+Hide the menu bar
+Απόκρυψη της γραμμής μενού
+
+Leave these apps alone
+Άφησε ήσυχες αυτές τις εφαρμογές
+
+Add an app
+Προσθήκη εφαρμογής
+
+Flipside won't touch its windows. Try this if an app acts up.
+Το Flipside δεν θα αγγίζει τα παράθυρά της. Δοκίμασέ το αν κάποια εφαρμογή κάνει νερά.
+
+Open it first
+Άνοιξέ την πρώτα

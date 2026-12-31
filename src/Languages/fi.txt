@@ -1633,6 +1633,9 @@ Siirrä kansioon…
 New folder
 Uusi kansio
 
+Run as administrator
+Suorita järjestelmänvalvojana
+
 Show in File Explorer
 Näytä Resurssienhallinnassa
 
@@ -2808,3 +2811,24 @@ Kysy: {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Lisää sovellukset Windowsin tehtäväpalkista
+
+top
+ylä
+
+Hide the menu bar
+Piilota valikkorivi
+
+Leave these apps alone
+Jätä nämä sovellukset rauhaan
+
+Add an app
+Lisää sovellus
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside ei koske sen ikkunoihin. Kokeile tätä, jos sovellus temppuilee.
+
+Open it first
+Avaa se ensin

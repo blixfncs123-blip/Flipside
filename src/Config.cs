@@ -4,7 +4,7 @@ using Vortice.Mathematics;
 
 namespace Flipside;
 
-public class Pin { public string Name { get; set; } public string Launch { get; set; } public string Exe { get; set; } public string Aumid { get; set; } /* only for a folder: the apps in it */ public List<Pin> Items { get; set; } }
+public class Pin { public string Name { get; set; } public string Launch { get; set; } public string Exe { get; set; } public string Aumid { get; set; } public string Args { get; set; } public string Own { get; set; } /* only for a folder: the apps in it */ public List<Pin> Items { get; set; } }
 /// <summary>The colours of one widget, -1 for the usual ones.</summary>
 public class WidgetLook { public int Ink { get; set; } = -1; public int Back { get; set; } = -1; }
 /// <summary>One line of a widget somebody made: what it shows, their own words if it has any, and how big it is.</summary>
@@ -42,11 +42,17 @@ public class Config
     public bool HideTaskbar { get; set; } = true;
     public bool HideAllTaskbars { get; set; } = false;
     public bool MenuBar { get; set; } = true;
+    public string BarHide { get; set; } = "Never";            // the same choices as the dock. Unless it's Never, windows can use the bar's space
+    public Dictionary<string, string> OwnIcons { get; set; } = new();   // app -> the picture picked for it, in the folder Icons
+    public string Hop { get; set; } = "Until it's open";     // how an icon jumps when its app is opened: or Once, or Never
+    public bool CornersFull { get; set; } = false;           // hot corners in games and full-screen videos too
+    public List<LeftApp> LeaveAlone { get; set; } = new();    // apps Flipside keeps its hands off
     public bool DockOn { get; set; } = true;
     public bool AllScreens { get; set; } = true;              // the dock and bar on every monitor, not just the main one
     public string WelcomedFor { get; set; } = "";             // the version the welcome screen last played for, so it plays again after every update
     public bool Welcomed { get; set; } = true;                // false only until the first-time setup has been finished
     public bool TrayIcons { get; set; } = true;
+    public bool BatteryIcon { get; set; } = true;             // in the bar, on PCs that have a battery
     public bool TrayOpen { get; set; } = false;
     public bool Island { get; set; } = true;                  // the pill at the top for music, volume and timers
     public bool RestWhenAway { get; set; } = true;             // moving things stop after five minutes without anyone there
@@ -71,6 +77,8 @@ public class Config
     public List<Setup> Setups { get; set; } = new();          // looks people saved
     public Setup Before { get; set; }                         // how everything was before the last setup was picked
     public bool Lyrics { get; set; } = false;                 // off until asked for, as it sends the song's name to a lyrics website
+    public string LyricLook { get; set; } = "Off";             // big moving words on the desktop: Off, Mix, or one of Verse.Looks
+    public bool LyricScreens { get; set; } = true;            // on every screen, not just the main one
     public int MusicColour { get; set; } = -1;                // for the visualizers, -1 takes it from the cover
     public string Transition { get; set; } = "Circle";        // Circle, Wipe, Slide, Fade, None
     public string[] Corners { get; set; } = { "Nothing", "Nothing", "Nothing", "Nothing" }; // hot corners: top left, top right, bottom left, bottom right
@@ -88,12 +96,27 @@ public class Config
     public bool CountMe { get; set; } = true;                // tell the maker that one more copy is on
     public bool CountAsked { get; set; }                     // they have said yes or no to that. Nothing is sent before they have
     public bool ShowInScreenshots { get; set; } = false;
+    public bool LockPicture { get; set; }                     // a still of the wallpaper on Windows' own lock screen
+    public string LockPictureIs { get; set; } = "";           // which one is there now, "" for the person's own
+    public bool LockOn { get; set; }                          // Flipside's own lock screen, in front of Windows'
+    public int LockAfter { get; set; } = 10;                  // minutes without anyone there, 0 for only when they lock it
+    public string LockClock { get; set; } = "Glass";          // Glass, Solid, Outline
+    public string LockFont { get; set; } = "Normal";          // one of Styles.Fonts
+    public int LockColour { get; set; } = -1;                 // -1 for white
+    public string LockSpot { get; set; } = "Top";             // Top, Middle, Corner
+    public bool LockMore { get; set; } = true;                // what's playing, and the battery
+    public string[] LockBefore { get; set; }                  // Windows' screen saver settings from before, to put back
     public string Wallpaper { get; set; } = "";               // "" the normal one, "own:silk", "video:C:\\clip.mp4", or "steam:" and a project that Wallpaper Engine shows
     public List<string> Videos { get; set; } = new();
     public string Ai { get; set; } = "";                      // which AI answers in the top bar; "" until one is picked
     public Dictionary<string, string> AiModels { get; set; } = new();
     public bool AiButton { get; set; } = true;
     public List<string> HiddenControls { get; set; } = new();
+    public List<string> ControlOrder { get; set; } = new();   // the tiles of the Control Centre in the order they were dragged into, empty for the usual one
+    public bool WallpaperRest { get; set; }                   // live wallpapers stand still while an app is in use
+    public bool UseEverything { get; set; } = true;           // ask Everything for files when it's open, instead of Windows' index
+    public string WindowCorners { get; set; } = "Each app's own"; // one of Rounding.Kinds
+    public int CornerSize { get; set; }                       // how round another program makes the corners, 0 for the usual size
     public List<Pin> Pins { get; set; } = null;
 
     /// <summary>Next to the program if settings are already there (a portable copy), otherwise in the user's own app data.</summary>

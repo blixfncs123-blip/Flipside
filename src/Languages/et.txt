@@ -1633,6 +1633,9 @@ Pane kausta…
 New folder
 Uus kaust
 
+Run as administrator
+Käivita administraatorina
+
 Show in File Explorer
 Näita File Exploreris
 
@@ -2808,3 +2811,24 @@ Küsi: {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Lisa rakendused Windowsi tegumiribalt
+
+top
+üleval
+
+Hide the menu bar
+Peida menüüriba
+
+Leave these apps alone
+Jäta need rakendused rahule
+
+Add an app
+Lisa rakendus
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside ei puutu selle aknaid. Proovi seda, kui mõni rakendus tõrgub.
+
+Open it first
+Ava see enne

@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 Thư mục mới
 
+Run as administrator
+Chạy với tư cách quản trị viên
+
 Show in File Explorer
 Hiện trong File Explorer
 
@@ -2808,3 +2811,24 @@ Hỏi {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Thêm các ứng dụng từ thanh tác vụ Windows
+
+top
+trên
+
+Hide the menu bar
+Ẩn thanh menu
+
+Leave these apps alone
+Để yên các ứng dụng này
+
+Add an app
+Thêm ứng dụng
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside sẽ không đụng đến cửa sổ của nó. Hãy thử nếu một ứng dụng bị trục trặc.
+
+Open it first
+Hãy mở nó trước

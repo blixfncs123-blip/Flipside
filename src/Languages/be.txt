@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 Новая папка
 
+Run as administrator
+Запусціць ад імя адміністратара
+
 Show in File Explorer
 Паказаць у Правадніку
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Дадаць праграмы з панэлі задач Windows
+
+top
+уверсе
+
+Hide the menu bar
+Хаваць радок меню
+
+Leave these apps alone
+Не чапаць гэтыя праграмы
+
+Add an app
+Дадаць праграму
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside не будзе чапаць яе вокны. Паспрабуйце гэта, калі праграма працуе дзіўна.
+
+Open it first
+Спачатку адкрыйце яе

@@ -1633,6 +1633,9 @@ Sa a babban fayil…
 New folder
 Sabon babban fayil
 
+Run as administrator
+Gudanar a matsayin mai gudanarwa
+
 Show in File Explorer
 Nuna a File Explorer
 
@@ -2808,3 +2811,24 @@ Tambayi {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Ƙara manhajojin da ke kan sandar aiki ta Windows
+
+top
+sama
+
+Hide the menu bar
+Ɓoye sandar menu
+
+Leave these apps alone
+Ka bar waɗannan manhajojin
+
+Add an app
+Ƙara manhaja
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside ba zai taɓa tagoginta ba. Gwada wannan idan wata manhaja tana matsala.
+
+Open it first
+Fara buɗe ta

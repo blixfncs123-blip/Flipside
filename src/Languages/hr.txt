@@ -1633,6 +1633,9 @@ Stavi u mapu…
 New folder
 Nova mapa
 
+Run as administrator
+Pokreni kao administrator
+
 Show in File Explorer
 Prikaži u Eksploreru za datoteke
 
@@ -2808,3 +2811,24 @@ Pitaj {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Dodaj aplikacije s programske trake sustava Windows
+
+top
+gornji
+
+Hide the menu bar
+Sakrij traku izbornika
+
+Leave these apps alone
+Ne diraj ove aplikacije
+
+Add an app
+Dodaj aplikaciju
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside neće dirati njezine prozore. Isprobajte ovo ako se neka aplikacija čudno ponaša.
+
+Open it first
+Najprije je otvorite

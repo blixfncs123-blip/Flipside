@@ -114,7 +114,7 @@ public abstract class Surface
         lock (Gpu.Lock) { resting = true; foreach (var l in layers) l.Free(); layers.Clear(); Buffers(Small, Small); }
     }
 
-    public void ApplyAffinity(bool on) { affinityOn = on; N.SetWindowDisplayAffinity(Hwnd, on ? 0x11u : 0u); }
+    public virtual void ApplyAffinity(bool on) { affinityOn = on; N.SetWindowDisplayAffinity(Hwnd, on ? 0x11u : 0u); }
 
     public void Place(int x, int y, int w, int h)
     {
@@ -164,6 +164,13 @@ public abstract class Surface
         foreach (var q in r) { var a = N.CreateRectRgn(q.L, q.T, q.R, q.B); N.CombineRgn(all, all, a, 2); N.DeleteObject(a); }
         N.SetWindowRgn(Hwnd, all, false);
     }
+    RectangleF body;
+    /// <summary>Limits the window to a panel and all of its shadow. A click on the shadow counts as one next to the panel.</summary>
+    protected void Around(float x, float y, float w, float h, float shadow)
+    {
+        body = new RectangleF(x - 6, y - 6, w + 12, h + 12); Region(new RECT(Math.Max(0, (int)((x - shadow * 1.7f) * S)), Math.Max(0, (int)((y - shadow * 1.4f) * S)), Math.Min(W, (int)((x + w + shadow * 1.7f) * S)), Math.Min(H, (int)((y + h + shadow * 2) * S))));
+    }
+    protected virtual void ShadowClick() { }
 
     // ---------- drawing ----------
 
@@ -410,6 +417,7 @@ public abstract class Surface
                 else SetHot(At(Mx, My));
                 Moved(); break;
             case 0x201 or 0x203:
+                if (body.Width > 0 && !body.Contains(Mx, My)) { ShadowClick(); break; }
                 grab = At(Mx, My); Pressed = grab?.Id; downX = Mx; downY = My; dragging = false; N.SetCapture(Hwnd);
                 if (grab != null && grab.Id.StartsWith("slide")) grab.Drag?.Invoke(Mx, My);
                 break;
@@ -442,7 +450,7 @@ public abstract class Surface
         IntPtr At_(float x) => (IntPtr)(((int)((down ? x : y) * S) << 16) | ((int)((down ? y : x) * S) & 0xFFFF)); Inside = true; Mouse(0x200, 0, At_(x1)); Mouse(0x201, 0, At_(x1));
         for (int i = 1; i <= 12; i++) { int n = i; Ui.After(i * 25, () => { Pretend(x1 + (x2 - x1) * n / 12); Mouse(0x200, 0, At_(x1 + (x2 - x1) * n / 12)); if (n == 12) { Mouse(0x202, 0, At_(x2)); pretend = null; } }); }
     }
-    public bool Contains(int sx, int sy) => Visible && sx >= X && sy >= Y && sx < X + W && sy < Y + H && (rgn.Length == 0 || rgn.Any(q => sx - X >= q.L && sx - X < q.R && sy - Y >= q.T && sy - Y < q.B)); public bool Held => grab != null;
+    public bool Contains(int sx, int sy) => Visible && sx >= X && sy >= Y && sx < X + W && sy < Y + H && (body.Width == 0 || body.Contains((sx - X) / S, (sy - Y) / S)) && (rgn.Length == 0 || rgn.Any(q => sx - X >= q.L && sx - X < q.R && sy - Y >= q.T && sy - Y < q.B)); public bool Held => grab != null;
 
     public (byte[] px, int w, int h) Snapshot() { Render(0); /* the readable buffer is always one drawing behind */ using var t = sc.GetBuffer<ID3D11Texture2D>(0); return (Gpu.ReadBack(t, W, H), W, H); }
     protected static Color4 Rgb(int hex, float a = 1) => new(((hex >> 16) & 255) / 255f, ((hex >> 8) & 255) / 255f, (hex & 255) / 255f, a);

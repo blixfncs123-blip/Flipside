@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 新資料夾
 
+Run as administrator
+以系統管理員身分執行
+
 Show in File Explorer
 在檔案總管中顯示
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+加入 Windows 工作列上的應用程式
+
+top
+頂
+
+Hide the menu bar
+隱藏選單列
+
+Leave these apps alone
+不要動這些應用程式
+
+Add an app
+加入應用程式
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside 不會碰它的視窗。如果某個應用程式出了問題，可以試試看。
+
+Open it first
+請先打開它

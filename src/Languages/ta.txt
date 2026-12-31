@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 புதிய கோப்புறை
 
+Run as administrator
+நிர்வாகியாக இயக்கு
+
 Show in File Explorer
 File Explorer-இல் காட்டு
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows பணிப்பட்டியில் உள்ள ஆப்ஸைச் சேர்
+
+top
+மேல்
+
+Hide the menu bar
+மெனு பட்டையை மறை
+
+Leave these apps alone
+இந்தச் செயலிகளைத் தொடாதே
+
+Add an app
+செயலியைச் சேர்
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside இதன் சாளரங்களைத் தொடாது. ஒரு செயலி சரியாக இயங்கவில்லை என்றால் இதை முயலவும்.
+
+Open it first
+முதலில் அதைத் திறக்கவும்

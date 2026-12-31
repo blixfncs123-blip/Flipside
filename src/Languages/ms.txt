@@ -1633,6 +1633,9 @@ Letak dalam folder…
 New folder
 Folder baharu
 
+Run as administrator
+Jalankan sebagai pentadbir
+
 Show in File Explorer
 Tunjukkan dalam File Explorer
 
@@ -2808,3 +2811,24 @@ Tanya {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Tambah aplikasi daripada bar tugas Windows
+
+top
+atas
+
+Hide the menu bar
+Sembunyikan bar menu
+
+Leave these apps alone
+Biarkan aplikasi ini
+
+Add an app
+Tambah aplikasi
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside tidak akan menyentuh tetingkapnya. Cuba ini jika sesuatu aplikasi buat hal.
+
+Open it first
+Buka dahulu

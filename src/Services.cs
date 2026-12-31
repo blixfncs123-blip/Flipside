@@ -112,6 +112,15 @@ public static class Brightness
 /// <summary>A laptop's own screen doesn't answer over a cable like other monitors do. Windows dims it itself, and this asks Windows to.</summary>
 public static class LaptopScreen
 {
+    // for trying it on a PC without a battery: FLIPSIDE_BATTERY=64 or 64+ for one that's charging
+    static readonly string pretend = Environment.GetEnvironmentVariable("FLIPSIDE_BATTERY"); public static int Charge { get; private set; } = -1; public static bool Charging { get; private set; }
+    /// <summary>Reads the battery now and then, and draws the bar again if it says something else. Charge is 0 to 100, or -1 on a PC without one.</summary>
+    public static void Watch() { Look(); Ui.Every(5000, Look); }
+    static void Look()
+    {
+        int c = -1; bool on = false; if (pretend != null) { on = pretend.EndsWith('+'); c = int.TryParse(pretend.TrimEnd('+'), out int v) ? Math.Clamp(v, 0, 100) : -1; } else if (GetSystemPowerStatus(out var p) && p.flag != 255 && (p.flag & 128) == 0 && p.percent <= 100) { c = p.percent; on = p.ac == 1; }
+        if (c == Charge && on == Charging) return; (Charge, Charging) = (c, on); foreach (var b in App.Bars) b.Dirty = true;
+    }
     [StructLayout(LayoutKind.Sequential)] struct POWER { public byte ac, flag, percent, saver; public int left, full; } [DllImport("kernel32")] static extern bool GetSystemPowerStatus(out POWER p);
     public static bool Laptop => GetSystemPowerStatus(out var p) && p.flag != 255 && (p.flag & 128) == 0; static bool told;
     static dynamic Open() { dynamic l = Activator.CreateInstance(Type.GetTypeFromProgID("WbemScripting.SWbemLocator")); return l.ConnectServer(".", @"root\WMI"); }
@@ -255,7 +264,7 @@ public static class Actions
         N.Open("ms-settings:nightlight");
     }
     public static void TaskView() => N.Keys(0x5B, 0x09); public static void Project() => N.Keys(0x5B, 0x50); public static void Desktop() => N.Keys(0x5B, 0x44); public static void Notifications() => N.Keys(0x5B, Win.Ten ? 0x41 : 0x4E);
-    public static void Record() => N.Keys(0x5B, 0x10, 0x52); public static void Screenshot() => N.Open("ms-screenclip:"); public static void Lock() => N.LockWorkStation(); public static void Sleep() => Task.Run(() => N.SetSuspendState(false, false, false));
+    public static void Record() => N.Keys(0x5B, 0x10, 0x52); public static void Screenshot() { Snap.Show(6000); N.Open("ms-screenclip:"); } public static void Lock() => App.LockNow(); public static void Sleep() => Task.Run(() => N.SetSuspendState(false, false, false));
     static void Ask(string q, Action yes) { var t = new Thread(() => { if (System.Windows.MessageBox.Show(q, "Flipside", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Question, System.Windows.MessageBoxResult.Cancel, System.Windows.MessageBoxOptions.DefaultDesktopOnly) == System.Windows.MessageBoxResult.OK) yes(); }) { IsBackground = true }; t.SetApartmentState(ApartmentState.STA); t.Start(); }
     public static void EmptyTrash() => Ask("Permanently delete everything in the Recycle Bin? You can't undo this.", () => N.SHEmptyRecycleBin(0, null, 1));
     public static void Restart() => Ask("Restart your PC now? Save your work first.", () => Process.Start(new ProcessStartInfo("shutdown", "/r /t 0") { CreateNoWindow = true }));

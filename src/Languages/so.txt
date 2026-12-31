@@ -1633,6 +1633,9 @@ Gal ku rid…
 New folder
 Gal cusub
 
+Run as administrator
+U socodsii maamule ahaan
+
 Show in File Explorer
 Ku tus File Explorer
 
@@ -2808,3 +2811,24 @@ Weydii {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Ku dar abka ku jira baarka hawlaha ee Windows
+
+top
+sare
+
+Hide the menu bar
+Qari baarka liiska
+
+Leave these apps alone
+Ha taaban abkan
+
+Add an app
+Ku dar ab
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside ma taaban doono daaqadihiisa. Tan tijaabi haddii ab uu dhib sameeyo.
+
+Open it first
+Marka hore fur

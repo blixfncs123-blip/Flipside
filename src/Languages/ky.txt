@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 Жаңы папка
 
+Run as administrator
+Администратор катары иштетүү
+
 Show in File Explorer
 File Explorer’де көрсөтүү
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows тапшырмалар тилкесиндеги колдонмолорду кошуу
+
+top
+жогорку
+
+Hide the menu bar
+Меню тилкесин жашыруу
+
+Leave these apps alone
+Бул колдонмолорго тийбөө
+
+Add an app
+Колдонмо кошуу
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside анын терезелерине тийбейт. Колдонмо туура иштебей жатса, муну колдонуп көрүңүз.
+
+Open it first
+Адегенде аны ачыңыз

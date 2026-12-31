@@ -1633,6 +1633,9 @@ Dát do složky…
 New folder
 Nová složka
 
+Run as administrator
+Spustit jako správce
+
 Show in File Explorer
 Zobrazit v Průzkumníku souborů
 
@@ -2808,3 +2811,24 @@ Zeptat se {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Přidat aplikace z hlavního panelu Windows
+
+top
+horní
+
+Hide the menu bar
+Skrývat lištu nabídek
+
+Leave these apps alone
+Tyto aplikace nechat být
+
+Add an app
+Přidat aplikaci
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside se jejích oken nedotkne. Zkuste to, když aplikace zlobí.
+
+Open it first
+Nejdřív ji otevřete

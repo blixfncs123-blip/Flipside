@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 新建文件夹
 
+Run as administrator
+以管理员身份运行
+
 Show in File Explorer
 在文件资源管理器中显示
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+添加 Windows 任务栏上的应用
+
+top
+顶
+
+Hide the menu bar
+隐藏菜单栏
+
+Leave these apps alone
+不要动这些应用
+
+Add an app
+添加应用
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside 不会碰它的窗口。如果某个应用出了问题，可以试试这个。
+
+Open it first
+请先打开它

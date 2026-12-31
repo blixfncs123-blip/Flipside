@@ -1633,6 +1633,9 @@ Włóż do folderu…
 New folder
 Nowy folder
 
+Run as administrator
+Uruchom jako administrator
+
 Show in File Explorer
 Pokaż w Eksploratorze plików
 
@@ -2808,3 +2811,24 @@ Zapytaj {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Dodaj aplikacje z paska zadań Windows
+
+top
+górny
+
+Hide the menu bar
+Ukrywaj pasek menu
+
+Leave these apps alone
+Zostaw te aplikacje w spokoju
+
+Add an app
+Dodaj aplikację
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside nie ruszy jej okien. Spróbuj, jeśli aplikacja dziwnie działa.
+
+Open it first
+Najpierw ją otwórz

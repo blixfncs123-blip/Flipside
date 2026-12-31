@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 కొత్త ఫోల్డర్
 
+Run as administrator
+నిర్వాహకుడిగా అమలు చేయి
+
 Show in File Explorer
 File Explorerలో చూపించు
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows టాస్క్‌బార్‌లోని యాప్‌లను జోడించండి
+
+top
+పై
+
+Hide the menu bar
+మెనూ బార్ దాచు
+
+Leave these apps alone
+ఈ యాప్‌లను ముట్టుకోవద్దు
+
+Add an app
+యాప్ జోడించు
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside దాని విండోలను ముట్టుకోదు. ఏదైనా యాప్ సరిగ్గా పనిచేయకపోతే ఇది ప్రయత్నించండి.
+
+Open it first
+ముందుగా దాన్ని తెరవండి

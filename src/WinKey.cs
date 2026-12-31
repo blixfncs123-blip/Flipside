@@ -35,6 +35,8 @@ public static class WinKey
             // the Island shows the volume, so Windows never hears about these keys and doesn't put its own picture on top
             bool on = (int)w is 0x100 or 0x104; if (v == 0xAD) { if (on && !muted) Sound.Step(0); muted = on; } else if (on) Sound.Step(v == 0xAF ? 1 : -1); return 1;
         }
+        // Print Screen, or Win+Shift+S: Windows only hears about the key once Flipside can be seen
+        if (code >= 0 && ((int)w is 0x100 or 0x104) && Marshal.ReadInt32(l) is var c && (c == 0x2C || c == 0x53 && Held(0x10) && (Held(0x5B) || Held(0x5C)))) Snap.Show();
         if (code >= 0 && Config.I.WinKeySearch)
         {
             var k = Marshal.PtrToStructure<KB>(l); bool press = (int)w is 0x100 or 0x104;

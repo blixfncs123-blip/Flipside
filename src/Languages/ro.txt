@@ -1633,6 +1633,9 @@ Pune într-un dosar…
 New folder
 Dosar nou
 
+Run as administrator
+Executare ca administrator
+
 Show in File Explorer
 Arată în Explorer
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Adaugă aplicațiile din bara de activități Windows
+
+top
+sus
+
+Hide the menu bar
+Ascunde bara de meniu
+
+Leave these apps alone
+Nu atinge aceste aplicații
+
+Add an app
+Adaugă o aplicație
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside nu îi va atinge ferestrele. Încearcă dacă o aplicație face figuri.
+
+Open it first
+Deschide-o mai întâi

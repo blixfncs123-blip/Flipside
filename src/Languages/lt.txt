@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 Naujas aplankas
 
+Run as administrator
+Vykdyti kaip administratorių
+
 Show in File Explorer
 Rodyti failų naršyklėje
 
@@ -2808,3 +2811,24 @@ Klausti {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Pridėti programas iš „Windows“ užduočių juostos
+
+top
+viršuje
+
+Hide the menu bar
+Slėpti meniu juostą
+
+Leave these apps alone
+Neliesti šių programų
+
+Add an app
+Pridėti programą
+
+Flipside won't touch its windows. Try this if an app acts up.
+„Flipside“ nelies jos langų. Išbandykite, jei programa veikia keistai.
+
+Open it first
+Pirmiausia ją atidarykite

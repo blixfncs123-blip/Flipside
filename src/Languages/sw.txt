@@ -1633,6 +1633,9 @@ Weka kwenye folda…
 New folder
 Folda mpya
 
+Run as administrator
+Endesha kama msimamizi
+
 Show in File Explorer
 Onyesha kwenye File Explorer
 
@@ -2808,3 +2811,24 @@ Uliza {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Ongeza programu kutoka upau wa kazi wa Windows
+
+top
+juu
+
+Hide the menu bar
+Ficha upau wa menyu
+
+Leave these apps alone
+Usiguse programu hizi
+
+Add an app
+Ongeza programu
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside haitagusa madirisha yake. Jaribu hii ikiwa programu inasumbua.
+
+Open it first
+Ifungue kwanza

@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 Шинэ хавтас
 
+Run as administrator
+Администратороор ажиллуулах
+
 Show in File Explorer
 File Explorer-т харуулах
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows-ийн ажлын самбар дээрх аппуудыг нэмэх
+
+top
+дээд
+
+Hide the menu bar
+Цэсний самбар нуух
+
+Leave these apps alone
+Эдгээр аппад бүү хүр
+
+Add an app
+Апп нэмэх
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside түүний цонхонд хүрэхгүй. Апп зөв ажиллахгүй бол үүнийг туршаарай.
+
+Open it first
+Эхлээд нээнэ үү

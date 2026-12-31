@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 תיקייה חדשה
 
+Run as administrator
+הפעל כמנהל
+
 Show in File Explorer
 הצגה בסייר הקבצים
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+הוספת האפליקציות משורת המשימות של Windows
+
+top
+העליון
+
+Hide the menu bar
+הסתרת סרגל התפריטים
+
+Leave these apps alone
+לא לגעת באפליקציות האלה
+
+Add an app
+הוספת אפליקציה
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside לא תיגע בחלונות שלה. כדאי לנסות אם אפליקציה מתנהגת מוזר.
+
+Open it first
+קודם פותחים אותה

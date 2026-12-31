@@ -1633,6 +1633,9 @@ Put in a folder…
 New folder
 নতুন ফোল্ডার
 
+Run as administrator
+অ্যাডমিনিস্ট্রেটর হিসাবে চালান
+
 Show in File Explorer
 File Explorer-এ দেখান
 
@@ -2808,3 +2811,24 @@ Ask {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Windows টাস্কবারের অ্যাপগুলো যোগ করুন
+
+top
+উপরের
+
+Hide the menu bar
+মেনু বার লুকান
+
+Leave these apps alone
+এই অ্যাপগুলো যেমন আছে তেমনই রাখুন
+
+Add an app
+একটি অ্যাপ যোগ করুন
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipside এর উইন্ডোগুলোতে হাত দেবে না। কোনো অ্যাপ ঠিকমতো কাজ না করলে এটি চেষ্টা করুন।
+
+Open it first
+আগে এটি খুলুন

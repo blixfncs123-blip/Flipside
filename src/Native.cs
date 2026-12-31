@@ -162,6 +162,7 @@ public static class N
     [DllImport("shell32")] public static extern IntPtr SHAppBarMessage(uint m, ref APPBARDATA d);
     [DllImport("shell32", CharSet = CharSet.Unicode, PreserveSig = false)] public static extern void SHCreateItemFromParsingName(string p, IntPtr b, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory o);
     [DllImport("shell32", PreserveSig = true)] public static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore s);
+    [DllImport("shell32", CharSet = CharSet.Unicode, PreserveSig = true)] public static extern int SHGetPropertyStoreFromParsingName(string path, IntPtr b, int flags, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore s);
     [DllImport("shell32", CharSet = CharSet.Unicode)] public static extern int SHQueryRecycleBin(string root, ref SHQUERYRBINFO i);
     [DllImport("shell32", CharSet = CharSet.Unicode)] public static extern int SHEmptyRecycleBin(IntPtr h, string root, uint f);
     [DllImport("ole32")] public static extern int PropVariantClear(ref PROPVARIANT v);
@@ -190,10 +191,19 @@ public static class N
         };
     }
 
+    /// <summary>Whether this window belongs to a program that runs as administrator, such as Task Manager or the Registry Editor. Windows ignores most of what others ask of those.</summary>
+    public static bool Higher(IntPtr h)
+    {
+        GetWindowThreadProcessId(h, out uint pid); var p = OpenProcess(0x400, false, pid); if (p != 0) { CloseHandle(p); return false; } p = OpenProcess(0x1000, false, pid); if (p != 0) CloseHandle(p); return p != 0;
+    }
+    /// <summary>Minimises (6), maximises (3) or restores (9) a window. A program that runs as administrator only listens when it's asked the way its own title bar does.</summary>
+    public static void Set(IntPtr h, int how) { if (Higher(h)) PostMessage(h, 0x112, how == 6 ? 0xF020 : how == 3 ? 0xF030 : 0xF120, 0); else ShowWindowAsync(h, how); }
+    public static void Close(IntPtr h) { if (Higher(h)) PostMessage(h, 0x112, 0xF060, 0); else PostMessage(h, 0x10, 0, 0); }
+
     public static void Focus(IntPtr h)
     {
         if (h == IntPtr.Zero) return;
-        if (IsIconic(h)) ShowWindowAsync(h, 9);
+        if (IsIconic(h)) Set(h, 9);
         if (!SetForegroundWindow(h) || GetForegroundWindow() != h)
         {
             // Windows only hands over focus to a process that owns the last input; a harmless key-up claims it.
@@ -210,6 +220,21 @@ public static class N
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, args ?? "") { UseShellExecute = true }); }
             catch (Exception e) { Log.Write("open " + file + ": " + e.Message); }
         });
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SHELLEXECUTEINFO { public int cbSize; public uint fMask; public IntPtr hwnd; public string lpVerb, lpFile, lpParameters, lpDirectory; public int nShow; public IntPtr hInstApp, lpIDList; public string lpClass; public IntPtr hkeyClass; public uint dwHotKey; public IntPtr hIcon, hProcess; }
+    [DllImport("shell32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ShellExecuteEx(ref SHELLEXECUTEINFO i);
+    /// <summary>Opens something as administrator, after Windows has asked. Says on the main thread whether it was started. "No" is just an answer, so it isn't written down as a mistake.</summary>
+    public static void OpenAsAdmin(string file, IntPtr asker, Action<bool> then)
+    {
+        // Flipside's panels never take the focus, and when a program in the background asks, Windows only flashes a button on the taskbar. So step to the front first, and give the focus back afterwards.
+        var was = GetForegroundWindow(); Focus(asker); void Back() { if (was != 0 && GetForegroundWindow() == asker) SetForegroundWindow(was); }
+        var t = new System.Threading.Thread(() =>
+        {
+            var i = new SHELLEXECUTEINFO { cbSize = Marshal.SizeOf<SHELLEXECUTEINFO>(), fMask = 0x100 | 0x400, hwnd = asker, lpVerb = "runas", lpFile = file, nShow = 1 }; // wait for the answer, and no error boxes
+            bool ok = ShellExecuteEx(ref i); int e = Marshal.GetLastWin32Error(); if (!ok && e != 1223) Log.Write("open as administrator " + file + ": " + new System.ComponentModel.Win32Exception(e).Message); // 1223: said no
+            Ui.Post(() => { if (ok) Ui.After(1500, Back); else Back(); then(ok); }); // a new window gets a moment to come to the front by itself
+        }) { IsBackground = true, Name = "administrator" }; t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start();
     }
 }
 

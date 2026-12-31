@@ -1633,6 +1633,9 @@ Sartu karpeta batean…
 New folder
 Karpeta berria
 
+Run as administrator
+Exekutatu administratzaile gisa
+
 Show in File Explorer
 Erakutsi File Exploreren
 
@@ -2808,3 +2811,24 @@ Galdetu: {0}
 
 —  {0}
 —  {0}
+
+Add the apps from the Windows taskbar
+Gehitu Windowseko ataza-barrako aplikazioak
+
+top
+goiko
+
+Hide the menu bar
+Ezkutatu menu-barra
+
+Leave these apps alone
+Utzi aplikazio hauek bakean
+
+Add an app
+Gehitu aplikazio bat
+
+Flipside won't touch its windows. Try this if an app acts up.
+Flipsidek ez ditu haren leihoak ukituko. Probatu hau aplikazioren batek ondo ez badabil.
+
+Open it first
+Ireki lehenengo
