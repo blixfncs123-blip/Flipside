@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Vortice.Direct2D1;
 using Vortice.Direct3D11;
@@ -16,7 +16,7 @@ public class Dock : Surface
     readonly Spring hover = new(0, 340, 32), slide = new(0, 210, 27), tip = new(0, 420, 36), follow = new(0, 2600, 102), tipAt = new(0, 620, 50), tipW = new(0, 620, 50), pick = new(0, 480, 38); float pickX, pickY;
     AppItem hot, dragItem, into; long over; readonly Spring big = new(Config.I.DockSize, 190, 24), ring = new(0, 420, 30); float dragX, dragY; bool want = true; long hotSince, leaveAt; string tipText = ""; float tipX;
     public RECT Bounds;    // where the dock sits, in screen pixels
-    float B = Config.I.DockSize; float Gap => B * .21f; float PadX => B * .27f; float Top => B * .24f; float Bot => B * .36f;
+    float B = Config.I.DockSize; float Gap => B * Config.I.DockSpacing switch { "Compact" => .105f, "Spacious" => .355f, _ => .21f }; float SepW => Gap * 1.6f; float PadX => B * .27f; float Top => B * .24f; float Bot => B * .36f;
     float DockH => B + Top + Bot;
     /// <summary>How big the icons are here. Smaller than the setting when a dock on the side would be too tall for the screen.</summary>
     public float Size => B;
@@ -70,7 +70,7 @@ public class Dock : Surface
 
     /// <summary>Slid out of view, there is no glass to keep up to date.</summary>
     public override bool UsesBackdrop => slide.V < .98f || slide.Moving;
-    static bool HasTile(AppItem i) => i.Kind != Kind.Trash;
+    static bool HasTile(AppItem i) => i.Kind is not (Kind.Trash or Kind.Downloads);
     static bool Shy => Styles.Shy(Config.I.IconStyle);
 
     /// <summary>Drawing a dock takes a while. When the docks of two screens move at once, or a window is pouring into one, they take turns, so everything keeps up with the screen. The one under the mouse always goes first.</summary>
@@ -82,16 +82,35 @@ public class Dock : Surface
         dt = Math.Min(dt + Missed, .05f); Missed = 0; float w = Long, h = Deep; var (mu, mv) = Mx < 0 && My < 0 ? (-1f, -1f) : Flat(Mx, My); big.To = Config.I.DockSize; Ease(big, dt); B = big.V; Ease(ring, dt); float idt = Film.On ? stepped == App.Frame ? 0 : dt : Owed; Owed = 0; stepped = App.Frame; // the icons are shared, so only one dock moves them along each frame
         Ease(slide, dt); Ease(hover, dt); Ease(tip, dt);
         float baseY = h - 10 - DockH + slide.V * (DockH + 24);   // top of the dock
-        var list = Apps.Items.ToList(); list.RemoveAll(i => i.Gone && i.Appear.V < .01f && !i.Appear.Moving); Apps.Items.RemoveAll(i => i.Gone && i.Appear.V < .01f && !i.Appear.Moving);
-        list.Add(Apps.Trash); foreach (var i in list) { if (i.Loose && !i.Gone) { i.Loose = false; i.Shift.To = i.Drop.To = 0; } Ease(i.Appear, idt); Ease(i.Shift, idt); Ease(i.Drop, idt); }
+        Apps.Items.RemoveAll(i => i.Kind == Kind.App && i.Gone && i.Appear.V < .01f && !i.Appear.Moving);
+        // Three sections at most: pinned apps, apps that are only open, then the Downloads and Recycle Bin shortcuts.
+        var pinned = Apps.Items.Where(i => (i == Apps.Files && Config.I.ShowFiles) || i == Apps.Launcher || (i.Kind is Kind.App or Kind.Folder && i.Pinned)).ToList();
+        var running = Apps.Items.Where(i => i.Kind == Kind.App && !i.Pinned).ToList();
+        var shortcuts = new List<AppItem>(); string right = Config.I.DockRight ?? "Recycle Bin";
+        if (right is "Downloads" or "Downloads & Recycle Bin") shortcuts.Add(Apps.Downloads);
+        if (right is "Recycle Bin" or "Recycle & Downloads" or "Downloads & Recycle Bin") shortcuts.Add(Apps.Trash);
+        var sections = new List<List<AppItem>>();
+        if (Config.I.DockDividers) { if (pinned.Count > 0) sections.Add(pinned); if (running.Count > 0) sections.Add(running); }
+        else { var apps = pinned.Concat(running).ToList(); if (apps.Count > 0) sections.Add(apps); }
+        if (shortcuts.Count > 0) sections.Add(shortcuts);
+        var list = sections.SelectMany(s => s).ToList(); int n = list.Count;
+        foreach (var i in list) { if (i.Loose && !i.Gone) { i.Loose = false; i.Shift.To = i.Drop.To = 0; } Ease(i.Appear, idt); Ease(i.Shift, idt); Ease(i.Drop, idt); }
 
         // on the side it sits below the top bar, and shrinks if there are more icons than fit
-        float from = Side != 0 && Config.I.MenuBar ? MenuBar.BarH : 0;
-        if (Side != 0) { float len = 0; foreach (var i in list) len += i.Appear * (i.Kind == Kind.Trash ? 1 : 1.21f); len = B * (len + .336f + .54f + 2.5f * Config.I.Magnify) + 20; if (len > w - from) B *= Math.Max(.3f, (w - from - 20) / (len - 20)); }
+        float from = Side != 0 && Config.I.MenuBar && Config.I.MenuBarHide == "Never" ? MenuBar.BarH : 0;
+        if (Side != 0) { float len = 0; foreach (var i in list) len += i.Appear * (i.Kind is Kind.Trash or Kind.Downloads ? 1 : 1.21f); len = B * (len + .336f + .54f + 2.5f * Config.I.Magnify) + 20; if (len > w - from) B *= Math.Max(.3f, (w - from - 20) / (len - 20)); }
 
         // resting layout, then grow icons near the mouse
-        float sepW = Gap * 1.6f; int n = list.Count; var rest = new float[n]; var size = new float[n]; float total = 0;
-        for (int k = 0; k < n; k++) { if (list[k].Kind == Kind.Trash) total += sepW; rest[k] = total; total += (B + (k < n - 1 ? Gap : 0)) * list[k].Appear; }
+        float sepW = SepW; var rest = new float[n]; var gapAfter = new float[n]; var divider = new bool[n]; var size = new float[n]; float total = 0; int pos = 0;
+        for (int s = 0; s < sections.Count; s++)
+        {
+            if (s > 0) total += sepW;
+            for (int j = 0; j < sections[s].Count; j++, pos++)
+            {
+                divider[pos] = s > 0 && j == 0; rest[pos] = total; gapAfter[pos] = j < sections[s].Count - 1 ? Gap : 0f;
+                total += (B + gapAfter[pos]) * list[pos].Appear;
+            }
+        }
         float left0 = from + (w - from - total) / 2, mx = mu < 0 && hover.V > .01f ? lastMx : mu; if (mu >= 0) lastMx = mu;
         // the mouse arrives in whole pixels and uneven steps, so the icons follow a smoothed copy of it, about a fortieth of a second behind
         follow.To = mx; if (hover.V < .02f) follow.Snap(mx); else { Ease(follow, dt); if (hover.V > .01f) mx = follow.V; }
@@ -105,7 +124,7 @@ public class Dock : Surface
         float grown = 0, before = 0; bool found = false;
         for (int k = 0; k < n; k++)
         {
-            float r0 = left0 + rest[k], cell = (B + Gap) * list[k].Appear;
+            float r0 = left0 + rest[k], cell = (B + gapAfter[k]) * list[k].Appear;
             if (!found) { if (mx < r0) found = true; else if (mx < r0 + cell || k == n - 1) { before += (size[k] - B) * Math.Clamp((mx - r0) / Math.Max(1, cell), 0, 1); /* across the gap too: stopping in the gaps made the dock stutter at every icon */ found = true; } else before += size[k] - B; }
             grown += (size[k] - B) * list[k].Appear;
         }
@@ -124,7 +143,7 @@ public class Dock : Surface
         for (int k = 0; k < n; k++)
         {
             var it = list[k]; float s = size[k] * it.Appear;
-            if (it.Kind == Kind.Trash) { cur += sepW * .5f; var ln = Turn(cur - Gap * .5f, baseY + DockH * .16f, 0, DockH * .68f); Line(ln.x, ln.y, ln.x + ln.w, ln.y + ln.h, lineC, 1); cur += sepW * .5f; }
+            if (divider[k]) { cur += sepW; var ln = Turn(cur - sepW * .5f, baseY + DockH * .16f, 0, DockH * .68f); Line(ln.x, ln.y, ln.x + ln.w, ln.y + ln.h, lineC, 1); }
             float x = cur + it.Shift.V, y = floor - s + it.Drop.V; if (it.Loose) { x += (size[k] - s) / 2; y -= (size[k] - s) / 2; }
             if (it.BounceT >= 0)
             {
@@ -132,7 +151,7 @@ public class Dock : Surface
                 if (!it.Settling && (int)(it.BounceT / Hop) > (int)(was / Hop) && (it.Land || it.BounceT > 6)) { it.Settling = true; it.Land = false; it.BounceT %= Hop; } // back on the ground: one small hop to finish
                 float p = it.Settling ? Math.Min(1, it.BounceT / Last) : it.BounceT % Hop / Hop; y -= B * (it.Settling ? .15f : .55f) * 4 * p * (1 - p); if (it.Settling && p >= 1) { it.Settling = false; it.BounceT = -1; }
             }
-            cur += s + (k < n - 1 ? Gap : 0) * it.Appear; placed[it] = (x, s);
+            cur += s + gapAfter[k] * it.Appear; placed[it] = (x, s);
             if (it == dragItem) { Ease(pick, dt); x = dragX - s / 2 + pickX * pick.V; y = Math.Min(y, dragY - s / 2 + pickY * pick.V); }
             var dim = it.Loose || it == dragItem && dragY < baseY - 60 ? .5f : 1f;
             A = Math.Clamp(it.Appear * 1.4f - .4f, 0, 1) * dim; var ib = Turn(x, y, s, s); if (it == into && ring.V > .01f) { float e = s * (.05f + .09f * ring.V); Cover(ib.x - e, ib.y - e, s + e * 2, White(.34f * ring.V)); }
@@ -188,12 +207,13 @@ public class Dock : Surface
     }
     static void One(Surface on, AppItem it, float x, float y, float s, string style)
     {
-        Art.Dye = it.Kind switch { Kind.Files => 0xF2B632, Kind.Launcher => 0x5B7CEF, _ => 0x8A93A3 }; if (HasTile(it)) Tile(on, x, y, s, it.Kind != Kind.App); if (it.Kind is Kind.Files or Kind.Launcher or Kind.Folder && Config.I.IconShape is ("Hexagons" or "Flowers")) { float k = Config.I.IconShape == "Hexagons" ? .80f : .84f; x += s * (1 - k) / 2; y += s * (1 - k) / 2; s *= k; }
+        Art.Dye = it.Kind switch { Kind.Files => 0xF2B632, Kind.Launcher => Config.I.LauncherColour, Kind.Downloads => Config.I.LauncherColour, _ => 0x8A93A3 }; if (HasTile(it)) Tile(on, x, y, s, it.Kind != Kind.App); if (it.Kind is Kind.Files or Kind.Folder && Config.I.IconShape is ("Hexagons" or "Flowers")) { float k = Config.I.IconShape == "Hexagons" ? .80f : .84f; x += s * (1 - k) / 2; y += s * (1 - k) / 2; s *= k; }
         switch (it.Kind)
         {
             case Kind.Files: Art.Folder(on, x, y, s); break;
-            case Kind.Launcher: Art.Grid(on, x, y, s); break;
+            case Kind.Launcher: Art.Launcher(on, x, y, s); break;
             case Kind.Trash: Art.Bin(on, x, y, s, Apps.TrashFull); break;
+            case Kind.Downloads: Art.Downloads(on, x, y, s); break;
             case Kind.Folder: float q = s * .355f, e = s * .115f, step = s - e * 2 - q; int n = Math.Min(4, it.Inside.Count); for (int k = 0; k < n; k++) { var m = Icons.Get(it.Inside[k].IconKey, style ?? (Config.I.IconStyle == "Dotted" ? "Transparent" : null)); float mx = x + e + k % 2 * step, my = y + e + k / 2 * step; if (n <= 2) my = y + (s - q) / 2; if (m != null) on.ImagePublic(m, mx, my, q, q); else on.FillPublic(mx, my, q, q, q * .3f, new Color4(1, 1, 1, .2f)); } break;
             default: var b = Icons.Get(it.IconKey, style); if (b != null) on.ImagePublic(b, x, y, s, s); else on.FillPublic(x + s * .3f, y + s * .3f, s * .4f, s * .4f, s * .1f, White(.12f)); break;
         }
@@ -214,7 +234,7 @@ public class Dock : Surface
         if (into != null && ring.To > 0) return;
         for (int k = 2; k < Apps.Items.Count; k++)
         {
-            var o = Apps.Items[k]; if (o == it || !placed.TryGetValue(o, out var p)) continue; float mid = p.x + p.s / 2 - o.Shift.V;
+            var o = Apps.Items[k]; if (o == it || o.Pinned != it.Pinned || !placed.TryGetValue(o, out var p)) continue; float mid = p.x + p.s / 2 - o.Shift.V;
             float far = p.s * .30f; if (k < me && x < mid - far || k > me && x > mid + far) { Apps.Items.RemoveAt(me); Apps.Items.Insert(k, it); o.Shift.V += (k < me ? -1 : 1) * (B + Gap); o.Shift.To = 0; break; }
         }
     }
@@ -230,8 +250,9 @@ public class Dock : Surface
     {
         Tips.Did("dockmenu");
         App.Preview.Hide(); var m = new List<MenuItem>();
-        if (it.Kind == Kind.Trash) { m.Add(new("Open", () => Apps.Click(it))); m.Add(new("Empty Recycle Bin…", Actions.EmptyTrash) { Off = !Apps.TrashFull }); }
-        else if (it.Kind == Kind.Launcher) m.Add(new("Open", () => Apps.Click(it)));
+        if (it.Kind == Kind.Trash) { m.Add(new("Open", () => Apps.Click(it))); m.Add(new("Empty Recycle Bin…", Actions.EmptyTrash) { Off = !Apps.TrashFull }); m.Add(MenuItem.Line); m.Add(new("Hide from Dock", () => { var r = Config.I.DockRight; Config.I.DockRight = r == "Downloads & Recycle Bin" ? "Downloads" : "None"; Config.Changed(); })); }
+        else if (it.Kind == Kind.Downloads) { m.Add(new("Open Downloads", () => Apps.Click(it))); m.Add(new("Show in File Explorer", () => N.Open("explorer.exe", "shell:Downloads"))); m.Add(MenuItem.Line); m.Add(new("Hide from Dock", () => { var r = Config.I.DockRight; Config.I.DockRight = r == "Downloads & Recycle Bin" ? "Recycle Bin" : "None"; Config.Changed(); })); }
+        else if (it.Kind == Kind.Launcher) { m.Add(new("Open", () => Apps.Click(it))); m.Add(new("Change Apps Icon…", () => App.OpenSettings("Desktop & Dock"))); }
         else if (it.Kind == Kind.Folder) { m.Add(new("Open", () => App.Folder.Open(it, this))); m.Add(new("Rename…", () => FolderView.Rename(it))); m.Add(MenuItem.Line); m.Add(new("Take it apart", () => Apps.TakeApart(it))); m.Add(new("Remove from Dock", () => Apps.Drop(it))); }
         else
         {
@@ -295,6 +316,44 @@ public static class Art
         const float big = 1.24f; int[] cols = { 0xFF5F57, 0xFFBD2E, 0x28C840, 0x2F7CF6, 0xA259FF, 0xFF6FB1, 0x34C7F3, 0xFF9F0A, 0x8E8E93 };
         if (Style == "Pixel") { Squares(on, x, y, s, grid, 11, (i, j) => { int k = cols[j / 4 * 3 + i / 4]; return new Color4(((k >> 16) & 255) / 255f, ((k >> 8) & 255) / 255f, (k & 255) / 255f, 1); }); return; } x -= s * (big - 1) / 2; y -= s * (big - 1) / 2; float u = s * big / 100;
         for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) { int k = cols[j * 3 + i]; var c = Colour ? new Color4(((k >> 16) & 255) / 255f, ((k >> 8) & 255) / 255f, (k & 255) / 255f, 1) : Ink(.98f - .10f * j); on.FillPublic(x + (22 + i * 20) * u, y + (22 + j * 20) * u, 16 * u, 16 * u, 4.6f * u, c); }
+    }
+    static Color4 W_(float a = 1) => new(1, 1, 1, a);
+    static Color4 InkHex(int hex, float k = 1, float a = 1) => new(Math.Clamp(((hex >> 16) & 255) / 255f * k, 0, 1), Math.Clamp(((hex >> 8) & 255) / 255f * k, 0, 1), Math.Clamp((hex & 255) / 255f * k, 0, 1), a);
+    static Color4 Toward(int hex, float white, float a = 1) => new(((hex >> 16) & 255) / 255f * (1 - white) + white, ((hex >> 8) & 255) / 255f * (1 - white) + white, (hex & 255) / 255f * (1 - white) + white, a);
+    /// <summary>The apps button on the left of the dock: the classic grid, a Windows logo or a Finder face, in the colour picked in Settings.</summary>
+    public static void Launcher(Surface on, float x, float y, float s)
+    {
+        int col = Config.I.LauncherColour;
+        switch (Config.I.LauncherIcon)
+        {
+            case "Windows":
+                { float u = s * .60f, x0 = x + (s - u) / 2, y0 = y + (s - u) / 2, gap = u * .085f, q = (u - gap) / 2; float[] k = { .96f, .78f, .86f, .66f };
+                  for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) on.FillPublic(x0 + i * (q + gap), y0 + j * (q + gap), q, q, q * .10f, InkHex(col, k[j * 2 + i])); }
+                break;
+            case "Finder":
+                { float u = s * .66f, x0 = x + (s - u) / 2, y0 = y + (s - u) / 2, r = u * .22f; var dc = Gpu.Dc;
+                  on.FillPublic(x0, y0, u, u, r, Toward(col, .58f));
+                  dc.PushAxisAlignedClip(new Vortice.RawRectF(x0 - 1, y0 - 1, x0 + u * .5f, y0 + u + 1), Vortice.Direct2D1.AntialiasMode.PerPrimitive); on.FillPublic(x0, y0, u, u, r, InkHex(col, .95f)); dc.PopAxisAlignedClip();
+                  on.FillPublic(x0 + u * .5f - .45f, y0 + u * .20f, .9f, u * .60f, .45f, W_(.26f));
+                  on.FillPublic(x0 + u * .28f, y0 + u * .25f, u * .065f, u * .15f, u * .033f, new Color4(.07f, .09f, .15f, .92f)); on.FillPublic(x0 + u * .625f, y0 + u * .25f, u * .065f, u * .15f, u * .033f, new Color4(.07f, .09f, .15f, .86f));
+                  var pts = new Vector2[11]; for (int i = 0; i < pts.Length; i++) { float t = i / 10f; pts[i] = new Vector2(x0 + u * (.27f + .46f * t), y0 + u * (.55f + .22f * t - .21f * t * t)); }
+                  for (int i = 1; i < pts.Length; i++) dc.DrawLine(pts[i - 1], pts[i], on.BrushPublic(new Color4(.05f, .07f, .12f, .74f)), u * .034f); }
+                break;
+            default:
+                { float u = s * .62f, x0 = x + (s - u) / 2, y0 = y + (s - u) / 2, cell = u / 3f, gap = cell * .26f, q = cell - gap;
+                  for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) on.FillPublic(x0 + i * cell + gap / 2, y0 + j * cell + gap / 2, q, q, q * .30f, InkHex(col, .76f + (i + j) * .058f)); }
+                break;
+        }
+    }
+    /// <summary>A folder with a downward arrow for the Downloads shortcut.</summary>
+    public static void Downloads(Surface on, float x, float y, float s)
+    {
+        int col = Config.I.LauncherColour; float u = s / 100f, big = 1.12f, bx = x - s * (big - 1) / 2, by = y - s * (big - 1) / 2, v = u * big;
+        on.FillPublic(bx + 18 * v, by + 24 * v, 34 * v, 20 * v, 5 * v, InkHex(col, .68f)); on.FillPublic(bx + 18 * v, by + 31 * v, 64 * v, 43 * v, 6 * v, InkHex(col, .76f));
+        on.FillPublic(bx + 18 * v, by + 38 * v, 64 * v, 36 * v, 6 * v, InkHex(col, 1f));
+        var dc = Gpu.Dc; var old = dc.Transform; dc.Transform = Matrix3x2.CreateScale(v) * Matrix3x2.CreateTranslation(bx, by) * old;
+        dc.FillGeometry(Poly("downloadArrow", 39, 55, 50, 70, 61, 55, 55, 55, 55, 43, 45, 43, 45, 55), on.BrushPublic(W_(.97f))); dc.Transform = old;
+        on.FillPublic(bx + 46 * v, by + 41 * v, 8 * v, 17 * v, 2.5f * v, W_(.97f));
     }
     public static void Bin(Surface on, float x, float y, float s, bool full)
     {

@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using Vortice.Mathematics;
 
 namespace Flipside;
@@ -50,13 +50,31 @@ public class Popup : Surface
 /// <summary>The bar across the top: app menus on the left, status and clock on the right.</summary>
 public class MenuBar : Surface
 {
-    public const float BarH = 30; bool docked; int lost; long look; readonly Dictionary<string, (float x, float w)> at = new(); readonly Spring tray = new(0, 300, 32), here = new(1, 300, 33); readonly Dictionary<string, Spring> lit = new(); string clock = "";
+    public const float BarH = 30; bool docked, want = true; int lost; long look, leaveAt; readonly Dictionary<string, (float x, float w)> at = new(); readonly Spring tray = new(0, 300, 32), here = new(1, 300, 33); readonly Dictionary<string, Spring> lit = new(); string clock = "";
+    /// <summary>False while an auto-hidden bar is resting out of the way.</summary>
+    public bool Wants => want;
     static string Style => Styles.Style("bar"); public override bool UsesBackdrop => Style is "Glass" or "Frosted" or "Pills"; bool wasDark; bool DarkText => Style is "Shade" or "None" ? D.Brightness(X, Y, W, H) > .64f : DarkInk("bar", X, Y, W, H); float leftEnd, rightStart;
     public MenuBar(Display d) : base("Flipside Menu Bar", d.Mon.L, d.Mon.T, d.Mon.W, (int)(BarH * d.Scale), false, d)
     {
-        Apps.Changed += () => Dirty = true; Ui.Every(500, () => { if (ClockText() != clock || DarkText != wasDark) Dirty = true; }); tray.Snap(Config.I.TrayOpen ? 1 : 0);
+        Apps.Changed += () => Dirty = true; if (Config.I.MenuBarHide == "Always") want = false; Ui.Every(500, () => { if (ClockText() != clock || DarkText != wasDark) Dirty = true; }); Ui.Every(120, Watch); tray.Snap(Config.I.TrayOpen ? 1 : 0);
     }
     static string ClockText() { var n = Film.On ? Film.Time : DateTime.Now; return L.Day(n) + "  " + n.ToString(Config.I.Clock24 ? Config.I.Seconds ? "HH:mm:ss" : "HH:mm" : Config.I.Seconds ? "h:mm:ss tt" : "h:mm tt"); }
+
+    /// <summary>Decides whether the bar should be out: always, only while nothing covers it, or only while the mouse rests at the top or on it.</summary>
+    void Watch()
+    {
+        if (Film.On && !Moves) return;
+        bool screenOn = (D.Main || Config.I.AllScreens) && !(D.Main && App.Welcoming == 1) && !Apps.Game;
+        if (!Config.I.MenuBar || !screenOn) { leaveAt = 0; want = false; return; }
+        string mode = Config.I.MenuBarHide ?? "Never"; if (mode == "Never") { leaveAt = 0; if (!want) { want = true; if (!Visible && !Closing) Show(); } return; }
+        N.GetCursorPos(out var p); if (Film.Benching) { Film.Pointer(out var fx, out var fy); p = new POINT { X = (int)(fx * Gpu.Scale), Y = (int)(fy * Gpu.Scale) }; }
+        bool atTop = p.X >= D.Mon.L && p.X < D.Mon.R && p.Y >= D.Mon.T - 2 && p.Y <= D.Mon.T + (int)((Visible && !Closing ? BarH : 4f) * S);
+        bool pop = App.Popup.Visible && App.Popup.Owner == this || App.Control.Visible && App.Control.D == D && App.Control.Tag == "cc" || App.Chat is { Visible: true } && App.Chat.D == D;
+        bool over = atTop || Visible && Inside || pop;
+        bool show = mode == "Always" ? over : over || !Apps.Covered(new RECT(X, Y, X + W, Y + H));
+        if (show) { leaveAt = 0; want = true; if (!Visible && !Closing) Show(); }
+        else if (want) { if (leaveAt == 0) leaveAt = Clock.Now + 350; else if (Clock.Now > leaveAt) { want = false; leaveAt = 0; if (Visible) Hide(); } }
+    }
 
     /// <summary>Asks Windows to keep maximised windows below the bar.</summary>
     public void Reserve(bool on, bool game = false)
@@ -94,9 +112,13 @@ public class MenuBar : Surface
         void T(string s, float x, float ww, int weight) { Text(s, x, .6f, ww, BarH - 1, 13.2f, sh, weight, 1); Text(s, x, -.4f, ww, BarH - 1, 13.2f, c, weight, 1); }
         void Pill(string id, float x, float ww) { at[id] = (x, ww); bool on = Hot == id || App.Popup.Visible && App.Popup.Owner == this && App.Popup.Tag == id || id == App.Control.Tag && App.Control.Visible && App.Control.D == D || id == "ai" && App.Chat is { Visible: true } && App.Chat.D == D; float gl = Lit(id, on, dt); if (gl > .01f) Fill(x, 3, ww, BarH - 6, (BarH - 6) / 2, dark ? Black(.13f * gl) : White(.20f * gl)); if (D.Main && App.Hint?.Spot == id) { float glow = .5f + .5f * MathF.Sin(Clock.Now % 100000 * .0045f); Fill(x, 3, ww, BarH - 6, (BarH - 6) / 2, new Color4(1, .42f, .36f, .22f + .38f * glow)); } }
 
-        float cx = 8; Pill("logo", cx, 32); Image(Logo.Small, cx + 6, 5, 20, 20); Menu("logo", cx, 32); cx += 34;
+        float cx = 8; Pill("logo", cx, 32); MenuIcon.Draw(this, cx + 6, 5, 20, dark); Menu("logo", cx, 32); cx += 34;
         string app = Apps.ActiveName ?? "Desktop"; if (app.Length > 34) app = app[..33] + "…";
-        var kit = Film.On && !Film.Benching ? null : Tools.Now; foreach (var m in kit == null ? new[] { "app", "File", "Edit", "View", "Go", "Window" } : new[] { "app", "File", "Edit", "View", "kit", "Go", "Window" })
+        var kit = Film.On && !Film.Benching ? null : Tools.Now; var menus = new List<string> { "app" };
+        if (Config.I.MenuClassicMenus) menus.AddRange(new[] { "File", "Edit", "View" });
+        if (kit != null) menus.Add("kit");
+        if (Config.I.MenuClassicMenus) menus.AddRange(new[] { "Go", "Window" });
+        foreach (var m in menus)
         { string s = m == "app" ? app : m == "kit" ? kit.Menu : m; int wt = m == "app" ? 700 : 450; float tw = Measure(s, 13.2f, wt) + 20; Pill(m, cx, tw); T(s, cx, tw, wt); Menu(m, cx, tw); cx += tw; }
         float le = cx + 2;
 

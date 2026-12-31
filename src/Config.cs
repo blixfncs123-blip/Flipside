@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.Win32;
 using Vortice.Mathematics;
 
@@ -15,6 +15,9 @@ public class Setup
 {
     public string Name { get; set; } public string Wallpaper { get; set; } public string Appearance { get; set; } /* only for going back: what Windows itself was set to */ public bool? WindowsLight { get; set; } public float GlassTint { get; set; } public float GlassOpacity { get; set; } public string IconStyle { get; set; } public int IconColour { get; set; } public string IconShape { get; set; }
     public float DockSize { get; set; } public string DockSide { get; set; } public int MusicColour { get; set; } = -1; public Dictionary<string, PartLook> Looks { get; set; } public string Mark { get; set; } public int MarkColour { get; set; } = -1; public bool DockWide { get; set; } public string ClockFace { get; set; } public string Font { get; set; } public List<string> Widgets { get; set; } = new(); public Dictionary<string, float[]> WidgetSpots { get; set; } = new(); public Dictionary<string, WidgetLook> WidgetLooks { get; set; } = new();
+    public string DockSpacing { get; set; } = "Normal"; public bool ShowFiles { get; set; } = true; public string DockRight { get; set; } = "Recycle Bin"; public bool DockDividers { get; set; }
+    public string MenuBarHide { get; set; } = "Never"; public bool MenuClassicMenus { get; set; } = true; public string MenuIcon { get; set; } = "Flipside"; public bool MenuIconColour { get; set; } = true; public string MenuIconPath { get; set; } = "";
+    public string LauncherIcon { get; set; } = "Default"; public int LauncherColour { get; set; } = 0x2F7CF6;
 }
 
 public class Config
@@ -35,6 +38,10 @@ public class Config
     public float Magnify { get; set; } = .36f;
     public string DockSide { get; set; } = "Bottom";          // Bottom, Left, Right
     public string DockHide { get; set; } = "Covered";         // Never, Covered, Always
+    public string DockSpacing { get; set; } = "Normal";       // Compact, Normal, Spacious: room between dock icons
+    public bool ShowFiles { get; set; } = true;               // show File Explorer at the left end of the dock
+    public string DockRight { get; set; } = "Recycle Bin";    // Recycle Bin, Downloads, Downloads & Recycle Bin, None
+    public bool DockDividers { get; set; } = false;           // separate pinned apps, open apps and the shortcuts
     public bool Previews { get; set; } = true;
     public bool RunningDots { get; set; } = true;
     public bool ShowRunning { get; set; } = true;
@@ -42,6 +49,11 @@ public class Config
     public bool HideTaskbar { get; set; } = true;
     public bool HideAllTaskbars { get; set; } = false;
     public bool MenuBar { get; set; } = true;
+    public string MenuBarHide { get; set; } = "Never";        // Never, Covered, Always: the bar's own version of DockHide
+    public bool MenuClassicMenus { get; set; } = true;        // show File, Edit, View, Go and Window in the bar
+    public string MenuIcon { get; set; } = "Flipside";        // Flipside, Windows, macOS, Custom
+    public bool MenuIconColour { get; set; } = true;          // false: black or white to suit what is behind the bar
+    public string MenuIconPath { get; set; } = "";            // picture for a custom menu icon
     public bool DockOn { get; set; } = true;
     public bool AllScreens { get; set; } = true;              // the dock and bar on every monitor, not just the main one
     public string WelcomedFor { get; set; } = "";             // the version the welcome screen last played for, so it plays again after every update
@@ -94,6 +106,10 @@ public class Config
     public Dictionary<string, string> AiModels { get; set; } = new();
     public bool AiButton { get; set; } = true;
     public List<string> HiddenControls { get; set; } = new();
+    public List<string> ControlOrder { get; set; } = null;    // visible Control Centre tiles, in their order; null until first use
+    public int ControlTimerMinutes { get; set; } = 25;        // how long the Start Timer tile sets
+    public string LauncherIcon { get; set; } = "Default";     // Default, Windows, Finder: the apps button in the dock
+    public int LauncherColour { get; set; } = 0x2F7CF6;       // its colour
     public List<Pin> Pins { get; set; } = null;
 
     /// <summary>Next to the program if settings are already there (a portable copy), otherwise in the user's own app data.</summary>

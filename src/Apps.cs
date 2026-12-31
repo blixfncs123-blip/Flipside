@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -9,7 +9,7 @@ using Vortice.DXGI;
 
 namespace Flipside;
 
-public enum Kind { App, Files, Launcher, Trash, Folder }
+public enum Kind { App, Files, Launcher, Trash, Folder, Downloads }
 
 public class AppItem
 {
@@ -33,6 +33,7 @@ public static class Apps
     public static readonly AppItem Files = new() { Kind = Kind.Files, Key = "files", Name = "File Explorer", Pinned = true };
     public static readonly AppItem Launcher = new() { Kind = Kind.Launcher, Key = "launcher", Name = "Apps", Pinned = true };
     public static readonly AppItem Trash = new() { Kind = Kind.Trash, Key = "trash", Name = "Recycle Bin", Pinned = true };
+    public static readonly AppItem Downloads = new() { Kind = Kind.Downloads, Key = "downloads", Name = "Downloads", Pinned = true };
     public static IntPtr Active; public static string ActiveName = "Desktop"; public static AppItem ActiveApp; public static bool TrashFull;
     public static bool Fullscreen, Game; /* Game: and it isn't just a maximised window */ public static event Action Changed;
     static readonly Dictionary<IntPtr, (string exe, string aumid)> ident = new();
@@ -41,7 +42,7 @@ public static class Apps
 
     public static void Start()
     {
-        foreach (var i in new[] { Files, Launcher, Trash }) i.Appear.Snap(1);
+        foreach (var i in new[] { Files, Launcher, Trash, Downloads }) i.Appear.Snap(1);
         Items.Add(Files); Items.Add(Launcher);
         if (Config.I.Pins == null) { Config.I.Pins = SeedPins(); Config.Save(); }
         foreach (var p in Config.I.Pins) Items.Add(FromPin(p));
@@ -253,6 +254,7 @@ public static class Apps
     public static void Click(AppItem i)
     {
         if (i.Kind == Kind.Trash) { N.Open("explorer.exe", "shell:RecycleBinFolder"); return; }
+        if (i.Kind == Kind.Downloads) { N.Open("explorer.exe", "shell:Downloads"); return; }
         if (i.Kind == Kind.Launcher) { App.Search.Toggle("Apps"); return; }
         if (i.Wins.Count == 0) { Start(i); return; }
         if (i.Wins.Contains(Active) && !N.IsIconic(Active)) { WinAnim.Lower(Active); foreach (var h in i.Wins) if (h != Active) N.ShowWindowAsync(h, 6); return; }
@@ -262,6 +264,7 @@ public static class Apps
     {
         i.BounceT = 0; i.Land = i.Settling = false;
         if (i.Kind == Kind.Files) N.Open("explorer.exe");
+        else if (i.Kind == Kind.Downloads) N.Open("explorer.exe", "shell:Downloads");
         else if (i.Launch != null) N.Open(i.Launch); else if (i.Exe != null) N.Open(i.Exe);
     }
     public static void SavePins()

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Media;
@@ -118,7 +118,7 @@ public static class App
         foreach (var d in Gpu.Displays)
         {
             bool on = (d.Main || all) && !(d.Main && Welcoming == 1), game = filled.Contains(d); if (game) foreach (var s in new Surface[] { Preview, Popup, Control, Chat, Folder }) if (s.D == d) s.Hide();
-            foreach (var b in Bars) if (b.D == d) { b.Reserve(on && Config.I.MenuBar, game); /* stays reserved in full-screen games so your windows don't jump around */ if (on && !game && Config.I.MenuBar && !b.InTheWay) b.Show(); else if (game) b.HideNow(); else b.Hide(); }
+            foreach (var b in Bars) if (b.D == d) { b.Reserve(on && Config.I.MenuBar && Config.I.MenuBarHide == "Never", game); /* stays reserved in full-screen games so your windows don't jump around; an auto-hidden bar leaves the top edge free */ if (on && !game && Config.I.MenuBar && b.Wants && !b.InTheWay) b.Show(); else if (game) b.HideNow(); else b.Hide(); }
             foreach (var k in Docks) if (k.D == d) { if (on && !game && Config.I.DockOn) k.Show(); else if (game) k.HideNow(); else k.Hide(); }
             if (!shotMode) d.Paused = !on || game && !(Search.Visible && Search.D == d);
         }

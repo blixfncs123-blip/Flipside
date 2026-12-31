@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Vortice;
@@ -151,7 +151,7 @@ public static partial class Film
         // demo content: a short list of well-known apps, a made-up song, everything switched on
         Apps.LoadKnown(); string[] show = { "Discord", "Spotify", "Google Chrome", "Steam", "Claude", "Visual Studio Code", "OBS Studio", "Roblox Studio", "Obsidian", "Calculator", "Calendar", "Camera", "Clock", "Notepad", "Paint", "Photos", "Settings", "Snipping Tool", "Weather", "Epic Games Launcher", "Microsoft Edge", "Microsoft Store", "Media Player", "Sound Recorder" };
         foreach (var p in Apps.Known.ToArray()) if (!show.Contains(p.Value) || Apps.Known.Any(o => o.Value == p.Value && string.CompareOrdinal(o.Key, p.Key) < 0)) Apps.Known.TryRemove(p.Key, out _);
-        foreach (var i in new[] { Apps.Files, Apps.Launcher, Apps.Trash }) i.Appear.Snap(1); Apps.Items.Add(Apps.Files); Apps.Items.Add(Apps.Launcher);
+        foreach (var i in new[] { Apps.Files, Apps.Launcher, Apps.Trash, Apps.Downloads }) i.Appear.Snap(1); Apps.Items.Add(Apps.Files); Apps.Items.Add(Apps.Launcher);
         foreach (var n in show.Take(7)) { var k = Apps.Known.FirstOrDefault(p => p.Value == n).Key; if (k == null) { Log.Write("film: no " + n); continue; } var it = new AppItem { Key = k, Aumid = k, Name = n, Pinned = true }; it.Appear.Snap(1); if (n is "Discord" or "Spotify" or "Claude") it.Wins.Add(1); Apps.Items.Add(it); }
         Apps.ActiveName = "Flipside"; Apps.TrashFull = true; if (!Teaser) { Media.Any = Media.Playing = true; Media.Title = "Side Two"; } Media.Artist = "Demo track"; Radios.HasBt = Radios.BtOn = Radios.NetOn = Radios.NetWifi = true; Radios.NetKind = "Wi-Fi"; Radios.Net = "Home"; Sound.Level = .35f; Brightness.Level = .45f;
         foreach (var n in new[] { "mix", "photo", "notes", "window" }) LoadDemo(n);
