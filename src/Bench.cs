@@ -18,13 +18,14 @@ public static partial class Film
 {
     public static bool Benching; static readonly List<Surface> extra = new(); static ID3D11RenderTargetView deskRtv; static (ID3D11Texture2D t, ID2D1Bitmap1 b) whole; static Process rec; static Task recWrite = Task.CompletedTask; static long made; static double musicAt = -1; static string wallNow; static double wallTurn = 1, wallClock; static string wallWas; static float px_ = -100, py_ = -100; static bool pointer;
     static float Num(string s) => float.Parse(s, CultureInfo.InvariantCulture);
+    public static bool Pointer(out float x, out float y) { x = px_; y = py_; return pointer; }
     public static int Bench(string[] a) { try { return Orders(File.ReadAllLines(a[1])); } catch (Exception e) { Log.Write("bench: " + e); return 1; } finally { StopRecording(); } }
     static int Orders(string[] lines)
     {
         On = Benching = true; App.Hold = true; App.UiThread = Environment.CurrentManagedThreadId; lines = lines.Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#').ToArray(); float scale = 2; SW = 2560; SH = 1440; if (lines[0].StartsWith("size ")) { var z = lines[0].Split(' '); SW = int.Parse(z[1]); SH = int.Parse(z[2]); scale = Num(z[3]); }
         Config.I = new Config { DockHide = "Never", Previews = false, SearchFiles = false, SearchClipboard = false, TrayIcons = false, Wallpaper = "own:silk" }; Clock.Film = 100000; Gpu.Init(); Gpu.Main.Scale = scale; Theme.Light = false; Apps.LoadKnown();
         App.Popup = new Popup(); App.Preview = new Preview(); App.Control = new ControlCenter(); App.Dock = new Dock(Gpu.Main); App.Bar = new MenuBar(Gpu.Main); App.Search = new Search(); App.Chat = new Chat(); App.Island = new Island(); App.Folder = new FolderView(); App.Picker = new Picker(); App.Docks.Add(App.Dock); App.Bars.Add(App.Bar); App.Bench();
-        foreach (var i in new[] { Apps.Files, Apps.Launcher, Apps.Trash }) i.Appear.Snap(1); Apps.Items.Add(Apps.Files); Apps.Items.Add(Apps.Launcher); Apps.ActiveName = "Flipside"; Radios.HasBt = Radios.BtOn = Radios.NetOn = Radios.NetWifi = true; Radios.NetKind = "Wi-Fi"; Radios.Net = "Home"; Sound.Level = .35f; Brightness.Level = .45f;
+        foreach (var i in new[] { Apps.Files, Apps.Launcher, Apps.Trash, Apps.Downloads }) i.Appear.Snap(1); Apps.Items.Add(Apps.Files); Apps.Items.Add(Apps.Launcher); Apps.ActiveName = "Flipside"; Radios.HasBt = Radios.BtOn = Radios.NetOn = Radios.NetWifi = true; Radios.NetKind = "Wi-Fi"; Radios.Net = "Home"; Sound.Level = .35f; Brightness.Level = .45f;
         deskRtv = Gpu.Dev.CreateRenderTargetView(Gpu.Desk, new RenderTargetViewDescription(RenderTargetViewDimension.Texture2D, Format.B8G8R8A8_UNorm, 0)); wallNow = Config.I.Wallpaper; wallClock = 5;
         whole.t = Gpu.Dev.CreateTexture2D(new Texture2DDescription(Format.B8G8R8A8_UNorm, (uint)SW, (uint)SH, 1, 1, BindFlags.ShaderResource | BindFlags.RenderTarget)); using (var s = whole.t.QueryInterface<IDXGISurface>()) whole.b = Gpu.Dc.CreateBitmapFromDxgiSurface(s, Props(BitmapOptions.Target));
         App.Dock.Show(); App.Bar.Show(); Frames(3); var sw = Stopwatch.StartNew();
@@ -72,7 +73,7 @@ public static partial class Film
     }
     static void Pretend(string[] names)
     {
-        Apps.Items.RemoveAll(i => i.Kind == Kind.App); foreach (var q in names) { var n = q.TrimEnd('*').Trim(); var k = Apps.Known.FirstOrDefault(p => p.Value == n).Key; if (k == null) { Log.Write("bench: no app called " + n); continue; } var it = new AppItem { Key = k, Aumid = k, Name = n, Pinned = true }; it.Appear.Snap(1); if (q.EndsWith('*')) it.Wins.Add(1); Apps.Items.Add(it); } Icons_();
+        Apps.Items.RemoveAll(i => i.Kind == Kind.App); foreach (var q in names) { var n = q.TrimEnd('*').Trim(); var k = Apps.Known.FirstOrDefault(p => p.Value == n).Key; if (k == null) { Log.Write("bench: no app called " + n); continue; } bool open = q.EndsWith('*'); var it = new AppItem { Key = k, Aumid = k, Name = n, Pinned = !open }; it.Appear.Snap(1); if (open) it.Wins.Add(1); Apps.Items.Add(it); } Icons_();
     }
     static void Icons_() { var w = Stopwatch.StartNew(); bool all = false; while (!all && w.ElapsedMilliseconds < 9000) { all = true; Ui.Run(); lock (Gpu.Lock) foreach (var i in Apps.Items) foreach (var k in i.Pictures) if (Icons.Get(k) == null | Config.I.IconStyle == "Dotted" && Icons.Get(k, "Default") == null) all = false; Thread.Sleep(15); } Dirty(); }
     static Surface[] Order_() => App.Widgets.Cast<Surface>().Concat(extra).Concat(new Surface[] { App.Preview, App.Dock, App.Bar, App.Island, App.Control, App.Search, App.Folder, App.Popup, App.Chat, App.Picker }).Where(s => s != null).ToArray();
